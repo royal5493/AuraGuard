@@ -2,44 +2,41 @@
 
 **Assigned Owner:** `@CHAITANYA-THURANGI` (`chaitanyathurangi001@gmail.com`)  
 **Time Budget:** 4 Days × 2 Hours/Day (8 Hours Total)  
-**Assigned GitHub Issues:** `#1` (Contracts), `#13` (Clinician Monitor), `#14` (Patient Vault), `#8` (Mobile Verifier `/verify`), `#9` (Day 3 E2E), `#10` (Day 4 QA & Video), `#11` (Pitch Deck & 3-Min Demo Script)  
+**Assigned GitHub Issues:** `#1` (Contracts), `#13` (Clinician Monitor — **Completed Day 2**), `#14` (Patient Vault), `#8` (Mobile Verifier `/verify`), `#9` (Day 3 E2E), `#10` (Day 4 QA & Video), `#11` (Pitch Deck & 3-Min Demo Script)  
 **Full Blueprint:** [`../AuraGuard_Rank1_Full_Blueprint.pdf`](../AuraGuard_Rank1_Full_Blueprint.pdf)
 
 ---
 
-## Core Deliverables (AuraGuard v2.0)
+## Day 1 & Day 2 Implementation Status (Completed)
 
-Build a React (Vite) + Tailwind CSS 3-tab application (`frontend/src/pages/`):
-
-1. **`ClinicianMonitor.tsx` (`#13`):**
-   - Live scrolling ECG waveform chart (`Recharts`) fed by `WS /ws/dashboard`.
-   - Highlighted suspect R-peak markers from `attribution_indices` (`EXGnet`-style evidence).
-   - Real-time Green/Red **Integrity Banner** (`Merkle & EdDSA Verified` vs. `409 REPLAY / 422 MERKLE / 408 STALE REJECTED`) + **Naive-ML Bypass A/B Card** showing `POST /api/v1/debug/ml-only` returning `NORMAL` while AuraGuard Tier 2 blocks the same packet.
-   - **Inference Receipt Inspector** (`model_hash`, `sbom_sha256`, `batch_merkle_root`, `service_signature`) + **HL7 FHIR Provenance** drawer (`GET /api/v1/records/{id}/fhir`).
-2. **`PatientVault.tsx` (`#14`):**
-   - Encrypted diagnostic record list (`AES-256-GCM` status + linked receipt hashes).
-   - **Break-Glass Emergency Unlock** form with structured triage `reason_code` (`EMERG-CODE-BLUE` / `EMERG-ED-TRIAGE`), **15-minute TTL** indicator, and patient-visible SHA-256 hash-chained **Audit Log** (`chain_valid: true/false`).
-   - **Zero-PII SD-JWT QR Modal** (`qrcode.react`) calling `POST /api/v1/present` to generate `https://<host>/verify?vp=<sd_jwt_compact>` showing which PII fields (`patient_name`, `abha_id`, raw waveform) stay masked in `_sd`.
-3. **`ThirdPartyVerifier.tsx` (`/verify`, `#8`):**
-   - Mobile-friendly `/verify?vp=...` route so scanning the QR with any smartphone camera launches verification immediately (with `html5-qrcode` + 1-click **"Paste / Simulate Scan"** fallback).
-   - Calls `POST /api/v1/challenge` and `POST /api/v1/verify` to display instant **PASS** (`NO_ARRHYTHMIA_DETECTED`, evaluated window, `model_ver`, zero PII, zero issuer callback) or **FAIL** (`REPLAY_REJECTED` on screenshot reuse).
-4. **Pitch & Demo Readiness (`#10`, `#11`):**
-   - 8-slide Pitch Deck citing India DPDP Rules (Nov 2025), CERT-In Sec. 70B, ABDM HL7 FHIR, FDA Sec. 524B, IETF RFC 9901, and `IoMT-SecAlarmBench`.
-   - Timed 3-minute stage choreography + 2-minute local backup MP4 demo recording.
+1. **Frozen Shared Contracts (`shared_contracts/`):**
+   - `telemetry_epoch_packet.schema.json` (Contract 1)
+   - `inference_receipt.schema.json` (Contract 2)
+   - `sd_jwt_presentation.schema.json` (Contract 3 — IETF RFC 9901 `dc+sd-jwt` + `kb+jwt`)
+   - `api_endpoints.md` (Full REST & WebSocket reference)
+2. **React + Vite + TypeScript + Tailwind CSS v4 App (`frontend/`):**
+   - **Clinician Monitor (`src/pages/ClinicianMonitor.tsx` + `EcgWaveformPanel.tsx`, `IntegrityBanner.tsx`, `AttackBypassPanel.tsx`, `ProvenanceInspector.tsx`):**
+     - Clinical `25 mm/s` / `50 mm/s` sweep & `10 / 20 mm/mV` gain controls with `Dark Telemetry` and `Paper Grid` modes (`Cornerstone.js` ECG display conventions).
+     - `Recharts` v3 Lead `MLII` (`360 Hz`) waveform with peak-preserving downsampling and interactive XAI R-peak `attribution_indices` markers (`EXGnet` `arXiv:2506.12404v2`, `PMC13474504`, `arXiv:2607.24035`).
+     - Dynamic `MERKLE & EdDSA VERIFIED` vs. `409 / 422 / 408` Integrity Banner + 4-mode `attack_sim` & **Naive-ML (`/api/v1/debug/ml-only`) vs. AuraGuard Tier 2 A/B Bypass Proof** (`IoMT-SecAlarmBench` `arXiv:2608.26416v2`).
+     - **Inference Receipt Inspector** (`model_hash`, FDA Sec. 524B `sbom_sha256`, `batch_merkle_root`, `service_signature`) + **HL7 FHIR R4 `DiagnosticReport` & AI Transparency on FHIR `AI-Provenance`** bundle exporter (`src/utils/fhirBuilder.ts`, `PMC13658271`, `PMC13766531`).
+   - **Patient Vault (`src/pages/PatientVault.tsx`) & Verifier (`src/pages/ThirdPartyVerifier.tsx`):**
+     - Interactive mock-backed Day-1/2 shells including `AES-256-GCM` record cards, 15m TTL reason-coded Break-Glass audit chain, `QRCodeSVG` RFC 9901 QR modal, `html5-qrcode` camera scanner + paste fallback, and Web Crypto SHA-256 SD-JWT / `kb+jwt` replay verification (`NONCE_USED_OR_EXPIRED`).
 
 ---
 
-## 4-Day Sprint Checklist (2 Hours/Day)
-
-- **Day 1 (Hrs 1–2):** 30m team sync to freeze Contracts 1–3 (`#1`). Scaffold React + Vite + Tailwind 3-tab shell rendered from static mock JSON/SD-JWT fixtures.
-- **Day 2 (Hrs 3–4):** Build **Clinician Monitor** (`Recharts` live ECG, `attribution_indices` markers, Integrity Banner, Receipt & FHIR Provenance view) (`#13`).
-- **Day 3 (Hrs 5–6):** Build **Patient Vault** (encrypted list, Break-Glass 15m TTL + audit chain, dynamic SD-JWT QR) (`#14`) & **Third-Party Verifier** (`/verify?vp=...`, nonce/aud, PASS/FAIL + paste fallback) (`#8`) and connect all live endpoints (`#9`).
-- **Day 4 (Hrs 7–8):** UI polish, finalize 8-slide deck + 3-min stage script (`#11`), test smartphone hotspot QR scan (`#10`), run 3 timed rehearsals, and record 2-min backup MP4.
-
----
-
-## Tech Stack & Install Command
+## Run Locally (`frontend/`)
 
 ```bash
-npm install recharts qrcode.react html5-qrcode lucide-react
+cd frontend
+npm install
+npm run dev      # http://localhost:5173 (Demo Sim works standalone; toggle Live WS when backend :8000 is running)
+npm run build    # TypeScript check + production bundle
 ```
+
+---
+
+## Remaining Day 3 & Day 4 Checklist
+
+- **Day 3 (Hrs 5–6):** Wire `PatientVault.tsx` (`#14`) & `ThirdPartyVerifier.tsx` (`#8`) to Tanvi's live `/api/v1/records`, `/decrypt`, `/audit`, `/challenge`, `/present`, `/verify` endpoints and run E2E localhost integration (`#9`).
+- **Day 4 (Hrs 7–8):** Hotspot smartphone QR test (`#10`), finalize 8-slide deck & 3-minute stage script (`#11`), and record 2-minute backup MP4 video.

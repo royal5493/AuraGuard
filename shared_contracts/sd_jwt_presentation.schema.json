@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://auraguard.local/schemas/sd_jwt_presentation.schema.json",
+  "title": "SDJWTPresentationContract",
+  "description": "Contract 3: IETF RFC 9901 dc+sd-jwt + kb+jwt wire format and Challenge/Present/Verify API contracts.",
+  "type": "object",
+  "properties": {
+    "compact_presentation_pattern": {
+      "type": "string",
+      "description": "<issuer_jwt>~<disc_statement>~<disc_window>~<kb_jwt>",
+      "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+(~[A-Za-z0-9_-]+)*~[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "issuer_jwt_header": {
+      "type": "object",
+      "required": ["typ", "alg"],
+      "properties": {
+        "typ": { "const": "dc+sd-jwt" },
+        "alg": { "const": "EdDSA" }
+      }
+    },
+    "issuer_jwt_payload": {
+      "type": "object",
+      "required": ["iss", "vct", "_sd_alg", "_sd", "model_ver", "cnf"],
+      "properties": {
+        "iss": { "type": "string" },
+        "vct": { "const": "https://auraguard.local/CardiacEligibility" },
+        "_sd_alg": { "const": "sha-256" },
+        "_sd": { "type": "array", "items": { "type": "string" } },
+        "model_ver": { "type": "string" },
+        "cnf": {
+          "type": "object",
+          "required": ["jwk"],
+          "properties": {
+            "jwk": {
+              "type": "object",
+              "required": ["kty", "crv", "x"],
+              "properties": {
+                "kty": { "const": "OKP" },
+                "crv": { "const": "Ed25519" },
+                "x": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "kb_jwt_header": {
+      "type": "object",
+      "required": ["typ", "alg"],
+      "properties": {
+        "typ": { "const": "kb+jwt" },
+        "alg": { "const": "EdDSA" }
+      }
+    },
+    "kb_jwt_payload": {
+      "type": "object",
+      "required": ["nonce", "aud", "iat", "sd_hash"],
+      "properties": {
+        "nonce": { "type": "string" },
+        "aud": { "type": "string" },
+        "iat": { "type": "integer" },
+        "sd_hash": { "type": "string" }
+      }
+    },
+    "verify_response": {
+      "type": "object",
+      "required": ["verified", "status_code", "disclosed_claims", "model_ver", "iss", "pii_exposed", "issuer_callback_made"],
+      "properties": {
+        "verified": { "type": "boolean" },
+        "status_code": { "type": "string", "enum": ["PASS", "NONCE_USED_OR_EXPIRED", "INVALID_SIGNATURE", "DISCLOSURE_TAMPERED", "ALG_NOT_ALLOWED"] },
+        "disclosed_claims": { "type": "object" },
+        "model_ver": { "type": "string" },
+        "iss": { "type": "string" },
+        "pii_exposed": { "type": "boolean", "const": false },
+        "issuer_callback_made": { "type": "boolean", "const": false }
+      }
+    }
+  }
+}
