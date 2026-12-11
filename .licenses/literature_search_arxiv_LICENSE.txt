@@ -1,0 +1,2 @@
+User Notification Recorded: 2026-12-11T17:55:00+05:30
+Please review the arXiv API Terms of Use at https://info.arxiv.org/help/api/index.html and always check the license of individual papers retrieved via the literature-search-arxiv skill for any usage restrictions.
