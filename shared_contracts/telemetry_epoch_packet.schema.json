@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://auraguard.local/schemas/telemetry_epoch_packet.schema.json",
+  "title": "TelemetryEpochPacket",
+  "description": "Contract 1: 5-second authenticated ECG telemetry epoch from wearable edge simulator to ingest server.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "device_id",
+    "session_id",
+    "seq",
+    "timestamp_utc",
+    "sample_rate_hz",
+    "channel",
+    "preprocess_ver",
+    "rr_plausibility",
+    "window_start_utc",
+    "window_end_utc",
+    "chunk_hashes",
+    "batch_merkle_root",
+    "edge_triage",
+    "samples",
+    "signature"
+  ],
+  "properties": {
+    "device_id": { "type": "string", "minLength": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "seq": { "type": "integer", "minimum": 0 },
+    "timestamp_utc": { "type": "string", "format": "date-time" },
+    "sample_rate_hz": { "type": "integer", "const": 360 },
+    "channel": { "type": "string", "const": "MLII" },
+    "preprocess_ver": { "type": "string", "const": "dc-rm-bandpass-0.5-40hz-v1" },
+    "rr_plausibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min_bpm", "max_bpm", "max_rr_gap_sec", "lead_ok"],
+      "properties": {
+        "min_bpm": { "type": "number", "minimum": 20 },
+        "max_bpm": { "type": "number", "maximum": 240 },
+        "max_rr_gap_sec": { "type": "number", "minimum": 0 },
+        "lead_ok": { "type": "boolean" }
+      }
+    },
+    "window_start_utc": { "type": "string", "format": "date-time" },
+    "window_end_utc": { "type": "string", "format": "date-time" },
+    "chunk_hashes": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+    },
+    "batch_merkle_root": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "edge_triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flag", "estimated_bpm", "triage_ver"],
+      "properties": {
+        "flag": { "type": "string", "enum": ["NORMAL", "ARRHYTHMIA", "LEAD_FAULT"] },
+        "estimated_bpm": { "type": "number", "minimum": 0 },
+        "triage_ver": { "type": "string" }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "minItems": 1800,
+      "maxItems": 1800,
+      "items": { "type": "number" }
+    },
+    "signature": { "type": "string", "minLength": 64 }
+  }
+}
