@@ -104,11 +104,19 @@ def verify_epoch_signature(packet: dict[str, Any], pub_key: Ed25519PublicKey) ->
         return False
 
 
+def deterministic_dev_ed25519(role: str = "k_device") -> Ed25519PrivateKey:
+    """Deterministic Ed25519 dev key matching backend/crypto_utils.py & scripts/init_keys.py."""
+    seed = hashlib.sha256(f"auraguard-v2-dev-key:{role}".encode("utf-8")).digest()
+    return Ed25519PrivateKey.from_private_bytes(seed)
+
+
 def ensure_device_keypair(
     priv_path: Path = DEFAULT_DEVICE_PRIV_KEY,
     pub_path: Path = DEFAULT_DEVICE_PUB_KEY,
+    *,
+    deterministic: bool = True,
 ) -> tuple[Ed25519PrivateKey, Ed25519PublicKey]:
-    """Load existing K_device Ed25519 keypair from PEM, or generate once for local dev."""
+    """Load existing K_device Ed25519 keypair from PEM, or bootstrap matching backend dev key."""
     if priv_path.exists():
         priv_key = serialization.load_pem_private_key(priv_path.read_bytes(), password=None)
         if not isinstance(priv_key, Ed25519PrivateKey):
@@ -116,7 +124,7 @@ def ensure_device_keypair(
         return priv_key, priv_key.public_key()
 
     priv_path.parent.mkdir(parents=True, exist_ok=True)
-    priv_key = Ed25519PrivateKey.generate()
+    priv_key = deterministic_dev_ed25519("k_device") if deterministic else Ed25519PrivateKey.generate()
     pub_key = priv_key.public_key()
 
     priv_pem = priv_key.private_bytes(

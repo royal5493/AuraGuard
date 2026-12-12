@@ -134,6 +134,12 @@ def main() -> None:
         default=DEFAULT_LAST_PACKET_PATH,
         help="Path to save the latest valid signed packet for attack_sim.py.",
     )
+    parser.add_argument(
+        "--toggle-file",
+        type=Path,
+        default=None,
+        help="Optional control file containing '100' or '119' to switch records live during demo.",
+    )
     parser.add_argument("--priv-key", type=Path, default=DEFAULT_DEVICE_PRIV_KEY)
     parser.add_argument("--pub-key", type=Path, default=DEFAULT_DEVICE_PUB_KEY)
     args = parser.parse_args()
@@ -146,16 +152,22 @@ def main() -> None:
 
     print(
         f"[AuraGuard Streamer] device={args.device_id} session={session_id} "
-        f"mode={args.record} dry_run={args.dry_run}"
+        f"mode={args.record} switch_after={args.switch_after} dry_run={args.dry_run}"
     )
 
     seq = 1
     sent = 0
     while args.count == 0 or sent < args.count:
-        if args.record == "100":
+        active_record = args.record
+        if args.toggle_file and args.toggle_file.exists():
+            override = args.toggle_file.read_text(encoding="utf-8").strip()
+            if override in ("100", "119"):
+                active_record = override
+
+        if active_record == "100":
             source_rec = "100"
             raw_slice = normal_epochs[(seq - 1) % len(normal_epochs)]
-        elif args.record == "119":
+        elif active_record == "119":
             source_rec = "119"
             raw_slice = arrhythmia_epochs[(seq - 1) % len(arrhythmia_epochs)]
         else:
@@ -163,6 +175,8 @@ def main() -> None:
                 source_rec = "100"
                 raw_slice = normal_epochs[sent % len(normal_epochs)]
             else:
+                if sent == args.switch_after:
+                    print(">>> [LIVE DEMO SWITCH] Transitioning stream: mitdb/100 (NORMAL) -> mitdb/119 (ARRHYTHMIA)")
                 source_rec = "119"
                 raw_slice = arrhythmia_epochs[(sent - args.switch_after) % len(arrhythmia_epochs)]
 
@@ -192,7 +206,17 @@ def main() -> None:
         else:
             try:
                 resp = requests.post(args.endpoint, json=packet, timeout=10)
-                print(f"[POST {resp.status_code}] {summary} -> {resp.text[:120]}")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    receipt = data.get("receipt", {})
+                    print(
+                        f"[POST 200 OK] {summary} -> record_id={data.get('record_id')} "
+                        f"ai={receipt.get('prediction')} conf={receipt.get('confidence')} "
+                        f"consistency={receipt.get('edge_consistency')} "
+                        f"attr={receipt.get('attribution_indices')}"
+                    )
+                else:
+                    print(f"[POST {resp.status_code}] {summary} -> {resp.text[:140]}")
             except requests.RequestException as exc:
                 print(f"[ERROR] {summary} -> {exc}")
 

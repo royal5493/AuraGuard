@@ -1,8 +1,9 @@
 """
-AuraGuard v2.0 — Person 1 End-to-End Verification Suite (Day 1 & Day 2 Gates)
+AuraGuard v2.0 — Edge Telemetry & AI End-to-End Verification Suite
 Verifies:
+- Deterministic K_device Ed25519 key bootstrap matching backend/crypto_utils.py
 - Contract 1 JSON Schema compliance (shared_contracts/telemetry_epoch_packet.schema.json)
-- MIT-BIH local JSON clips (100 normal & 119 arrhythmia)
+- Offline MIT-BIH local JSON clips (100 normal & 119 arrhythmia) with zero network dependency
 - 0.5-40 Hz filter + 30-200 BPM R-R plausibility guard (including flatline/detached lead fault)
 - 5x1s SHA-256 Merkle root & Ed25519 (EdDSA) signing/verification
 - Pinned RF model (model_v1.joblib) accuracy, model_hash, and EXGnet attribution_indices
@@ -22,6 +23,7 @@ import pytest
 
 from edge_sim.attack_sim import run_attack_suite
 from edge_sim.crypto import (
+    deterministic_dev_ed25519,
     ensure_device_keypair,
     verify_epoch_signature,
     verify_merkle,
@@ -32,6 +34,13 @@ from edge_sim.streamer import build_epoch_packet, load_clip
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = REPO_ROOT / "shared_contracts" / "telemetry_epoch_packet.schema.json"
+
+
+def test_deterministic_dev_keypair_matches_backend(tmp_path):
+    priv, pub = ensure_device_keypair(tmp_path / "k_device_priv.pem", tmp_path / "k_device_pub.pem")
+    expected = deterministic_dev_ed25519("k_device")
+    assert priv.private_bytes_raw() == expected.private_bytes_raw()
+    assert pub.public_bytes_raw() == expected.public_key().public_bytes_raw()
 
 
 def test_mitbih_local_clips_present_and_valid():
@@ -88,6 +97,24 @@ def test_pinned_rf_model_and_attribution():
     assert res_arr["prediction"] == "ARRHYTHMIA_SUSPECTED"
     assert len(res_arr["attribution_indices"]) >= 1
     assert all(0 <= idx <= 1799 for idx in res_arr["attribution_indices"])
+
+
+def test_offline_resilience_no_external_network(monkeypatch):
+    """Ensure local ECG clip loading, signing, RF inference & attack crafting require zero internet."""
+    import requests as req_mod
+
+    def _forbid_network(*args, **kwargs):
+        raise AssertionError("Unexpected network call during offline demo pipeline")
+
+    monkeypatch.setattr(req_mod, "get", _forbid_network)
+    monkeypatch.setattr(req_mod, "post", _forbid_network)
+
+    from scripts.run_e2e_demo import run_offline_qa
+
+    summary = run_offline_qa()
+    assert summary["offline_ready"] is True
+    assert summary["avg_epoch_build_sign_ms"] < 500.0
+    assert summary["avg_rf_inference_ms"] < 500.0
 
 
 def test_gate1_and_4mode_attack_suite_end_to_end(tmp_path):
