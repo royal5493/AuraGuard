@@ -39,6 +39,9 @@ from backend.crypto_utils import (
     EPOCH_SAMPLES,
     REPO_ROOT,
     b64u_dec,
+    canonical_bytes,
+    compute_chunk_hashes,
+    compute_merkle_root,
     decrypt_vault_payload,
     encrypt_vault_payload,
     ensure_all_keys,
@@ -129,6 +132,72 @@ def _extract_incoming_alg(request: Request, body: dict[str, Any]) -> str | None:
         except Exception:
             return "INVALID"
     return "EdDSA"
+
+
+def _build_debug_baseline_packet(
+    *,
+    k_device_priv: Ed25519PrivateKey,
+    session_id: str,
+    seq: int,
+    shift_sec: int = 0,
+) -> dict[str, Any]:
+    """Build a valid signed 75 BPM normal TelemetryEpochPacket for live debug attack demos."""
+    fs = 360
+    beat_centers = [0.35, 1.15, 1.95, 2.75, 3.55, 4.35]
+    samples: list[float] = []
+    for i in range(EPOCH_SAMPLES):
+        t = i / fs
+        val = 0.02 * math.sin(2.0 * math.pi * 0.25 * t)
+        for c in beat_centers:
+            dt = t - c
+            val += 1.10 * math.exp(-0.5 * (dt / 0.012) ** 2)
+            val -= 0.275 * math.exp(-0.5 * ((dt - 0.025) / 0.012) ** 2)
+            val += 0.28 * math.exp(-0.5 * ((dt - 0.20) / 0.045) ** 2)
+        samples.append(round(val, 4))
+
+    end_dt = datetime.now(timezone.utc) + timedelta(seconds=shift_sec)
+    start_dt = end_dt - timedelta(seconds=5)
+    chunk_hashes = compute_chunk_hashes(samples)
+    merkle_root = compute_merkle_root(chunk_hashes)
+    pkt: dict[str, Any] = {
+        "device_id": "wearable-ecg-001",
+        "session_id": session_id,
+        "seq": seq,
+        "timestamp_utc": utc_now_iso(end_dt),
+        "sample_rate_hz": fs,
+        "channel": "MLII",
+        "preprocess_ver": PREPROCESS_VER,
+        "rr_plausibility": {
+            "min_bpm": 30.0,
+            "max_bpm": 200.0,
+            "max_rr_gap_sec": 0.80,
+            "lead_ok": True,
+        },
+        "window_start_utc": utc_now_iso(start_dt),
+        "window_end_utc": utc_now_iso(end_dt),
+        "chunk_hashes": chunk_hashes,
+        "batch_merkle_root": merkle_root,
+        "edge_triage": {
+            "flag": "NORMAL",
+            "estimated_bpm": 75.0,
+            "triage_ver": "edge-hrv-v1.0",
+        },
+        "samples": samples,
+        "signature": "",
+    }
+    pkt["signature"] = _sign_debug_packet(pkt, k_device_priv)
+    return pkt
+
+
+def _sign_debug_packet(pkt: dict[str, Any], k_device_priv: Ed25519PrivateKey) -> str:
+    header = {
+        "device_id": pkt["device_id"],
+        "session_id": pkt["session_id"],
+        "seq": pkt["seq"],
+        "timestamp_utc": pkt["timestamp_utc"],
+        "batch_merkle_root": pkt["batch_merkle_root"],
+    }
+    return k_device_priv.sign(canonical_bytes(header)).hex()
 
 
 def _error_mode_for_code(error_code: str) -> str:
@@ -244,13 +313,7 @@ def create_app(
         except Exception:
             ws_manager.disconnect(ws)
 
-    @app.post("/api/v1/debug/ml-only")
-    async def debug_ml_only(request: Request) -> JSONResponse:
-        """Intentionally bypasses Tier 2 cryptographic checks to demonstrate IoMT-SecAlarmBench A/B proof."""
-        try:
-            body = await request.json()
-        except Exception:
-            return JSONResponse(status_code=400, content={"error": "INVALID_JSON", "detail": "Malformed JSON body"})
+    async def _evaluate_ml_only(body: dict[str, Any]) -> JSONResponse:
         samples = body.get("samples")
         if not isinstance(samples, list) or len(samples) != EPOCH_SAMPLES:
             return JSONResponse(
@@ -277,17 +340,19 @@ def create_app(
             },
         )
 
-    @app.post("/api/v1/ingest")
-    async def ingest_epoch(request: Request) -> JSONResponse:
+    @app.post("/api/v1/debug/ml-only")
+    async def debug_ml_only(request: Request) -> JSONResponse:
+        """Intentionally bypasses Tier 2 cryptographic checks to demonstrate IoMT-SecAlarmBench A/B proof."""
         try:
             body = await request.json()
         except Exception:
             return JSONResponse(status_code=400, content={"error": "INVALID_JSON", "detail": "Malformed JSON body"})
         if not isinstance(body, dict):
             return JSONResponse(status_code=400, content={"error": "INVALID_JSON", "detail": "Expected JSON object"})
+        return await _evaluate_ml_only(body)
 
+    async def _evaluate_ingest(body: dict[str, Any], alg: str | None) -> JSONResponse:
         # 1. Strict RFC 8725 alg == "EdDSA" check (rejects alg:none, HS256, etc.)
-        alg = _extract_incoming_alg(request, body)
         if alg != "EdDSA":
             return await _reject_ingest(
                 status_code=401,
@@ -500,6 +565,58 @@ def create_app(
             },
         )
 
+    @app.post("/api/v1/ingest")
+    async def ingest_epoch(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse(status_code=400, content={"error": "INVALID_JSON", "detail": "Malformed JSON body"})
+        if not isinstance(body, dict):
+            return JSONResponse(status_code=400, content={"error": "INVALID_JSON", "detail": "Expected JSON object"})
+        return await _evaluate_ingest(body, _extract_incoming_alg(request, body))
+
+    @app.post("/api/v1/debug/attack/{mode}")
+    async def debug_trigger_attack(mode: Literal["replay", "fdi", "rate-warp", "naive-ml"]) -> JSONResponse:
+        """
+        Execute an authentic device-signed attack simulation through the real /debug/ml-only and /ingest pipeline
+        so the Clinician Monitor dashboard can demonstrate all 4 IoMT-SecAlarmBench modes live without weakening /ingest.
+        """
+        k_device_priv, _ = keys["k_device"]
+        debug_session = "sess-live-attack-demo"
+        last_seq = store.get_last_seq(debug_session)
+        if last_seq < 1:
+            seed_pkt = _build_debug_baseline_packet(k_device_priv=k_device_priv, session_id=debug_session, seq=1)
+            await _evaluate_ingest(seed_pkt, "EdDSA")
+            last_seq = store.get_last_seq(debug_session)
+
+        ml_only_json: dict[str, Any] | None = None
+        if mode == "replay":
+            pkt = _build_debug_baseline_packet(k_device_priv=k_device_priv, session_id=debug_session, seq=last_seq)
+        elif mode == "rate-warp":
+            pkt = _build_debug_baseline_packet(
+                k_device_priv=k_device_priv, session_id=debug_session, seq=last_seq + 1, shift_sec=-180
+            )
+        else:
+            pkt = _build_debug_baseline_packet(k_device_priv=k_device_priv, session_id=debug_session, seq=last_seq + 1)
+            for idx in range(720, 760):
+                pkt["samples"][idx] = round(float(pkt["samples"][idx]) + 0.35, 4)
+            pkt["signature"] = _sign_debug_packet(pkt, k_device_priv)
+            if mode == "naive-ml":
+                ml_resp = await _evaluate_ml_only(pkt)
+                ml_only_json = json.loads(ml_resp.body.decode("utf-8"))
+
+        gate_resp = await _evaluate_ingest(pkt, "EdDSA")
+        gate_body = json.loads(gate_resp.body.decode("utf-8"))
+        return JSONResponse(
+            status_code=200,
+            content={
+                "mode": mode,
+                "ml_only": ml_only_json,
+                "gate_status": gate_resp.status_code,
+                "gate_body": gate_body,
+            },
+        )
+
     @app.get("/api/v1/records")
     def list_records() -> dict[str, Any]:
         records = store.list_vault_records()
@@ -663,7 +780,10 @@ def create_app(
             proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
             host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:5173"
             origin = f"{proto}://{host}"
-        verify_url = f"{origin}/verify?vp={quote(pres['sd_jwt_compact'], safe='')}"
+        verify_url = (
+            f"{origin}/verify?vp={quote(pres['sd_jwt_compact'], safe='')}"
+            f"&nonce={quote(req.nonce, safe='')}&aud={quote(req.aud, safe='')}"
+        )
 
         return JSONResponse(
             status_code=200,

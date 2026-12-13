@@ -123,6 +123,11 @@ def main() -> None:
         default="http://localhost:8000/api/v1/ingest",
         help="Ingest API endpoint URL.",
     )
+    parser.add_argument(
+        "--base-url",
+        default="",
+        help="Optional backend base URL (overrides --endpoint with <base-url>/api/v1/ingest).",
+    )
     parser.add_argument("--device-id", default="wearable-ecg-001", help="Wearable device identifier.")
     parser.add_argument("--session-id", default="", help="Session ID (auto-generated if omitted).")
     parser.add_argument("--interval", type=float, default=5.0, help="Seconds between epochs (default: 5.0).")
@@ -145,6 +150,7 @@ def main() -> None:
     args = parser.parse_args()
 
     priv_key, _ = ensure_device_keypair(args.priv_key, args.pub_key)
+    endpoint = f"{args.base_url.rstrip('/')}/api/v1/ingest" if args.base_url else args.endpoint
     session_id = args.session_id or f"sess-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:4]}"
 
     normal_epochs = iter_epoch_slices(load_clip("100")["samples"])
@@ -205,7 +211,7 @@ def main() -> None:
             print(f"[DRY-RUN] {summary} sig={packet['signature'][:16]}...")
         else:
             try:
-                resp = requests.post(args.endpoint, json=packet, timeout=10)
+                resp = requests.post(endpoint, json=packet, timeout=10)
                 if resp.status_code == 200:
                     data = resp.json()
                     receipt = data.get("receipt", {})

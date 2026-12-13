@@ -13,9 +13,9 @@ Each team member owns a dedicated feature branch and module guide so all three s
 
 | Member | GitHub Handle | Email | Role & Branch | Module Guide & Scope |
 | :--- | :--- | :--- | :--- | :--- |
-| **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | **Person 1: Edge Telemetry & AI**<br/>`feature/edge-telemetry-ai` | [`edge-telemetry-ai/README.md`](edge-telemetry-ai/README.md) *(on branch)* — Local MIT-BIH clips (`100`, `119`), `0.5–40 Hz` filter + `30–200 BPM` R–R guard, 5s SHA-256 Merkle + `Ed25519` signer, RF model + `attribution_indices`, 4-mode `attack_sim.py` (incl. Naive-ML A/B bypass). |
-| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2: Security Backend & VC**<br/>`feature/security-backend` | [`security-backend/README.md`](security-backend/README.md) *(on branch)* — `init_keys.py` (`Ed25519` + `sbom_sha256`), FastAPI `/ingest` guard + `/debug/ml-only` + `/ws/dashboard`, `AES-256-GCM` dual DEK vault + 15m TTL Break-Glass hash chain, 30-LOC HL7 FHIR R4 `Provenance`, 25-LOC pure-Python IETF RFC 9901 `SD-JWT VC` + `kb+jwt`. |
-| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3: Frontend UI & Pitch**<br/>`feature/frontend-ui` | [`frontend-ui/README.md`](frontend-ui/README.md) *(on branch)* — React (Vite) + Tailwind 3-tab app (`ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`), live Recharts ECG + attribution markers, FHIR/Receipt inspector, Break-Glass UI, dynamic `/verify?vp=...` QR flow, 8-slide deck & 2-min backup video. |
+| **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | **Person 1: Edge Telemetry & AI**<br/>`feature/edge-telemetry-ai` *(merged into `main`)* | [`edge-telemetry-ai/README.md`](edge-telemetry-ai/README.md) — Local MIT-BIH clips (`100`, `119`), `0.5–40 Hz` filter + `30–200 BPM` R–R guard, 5s SHA-256 Merkle + `Ed25519` signer, RF model + portable JSON forest + `attribution_indices`, 4-mode `attack_sim.py`. |
+| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2: Security Backend & VC**<br/>`feature/security-backend` *(merged into `main`)* | [`security-backend/README.md`](security-backend/README.md) — `init_keys.py` (`Ed25519` + `sbom_sha256`), FastAPI `/ingest` guard + `/debug/*` + `/ws/dashboard`, `AES-256-GCM` dual DEK vault + 15m TTL Break-Glass hash chain, HL7 FHIR R4 `Provenance`, pure-Python IETF RFC 9901 `SD-JWT VC` + `kb+jwt`. |
+| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3: Frontend UI & Pitch**<br/>`feature/frontend-ui` *(merged into `main`)* | [`frontend-ui/README.md`](frontend-ui/README.md) — React (Vite) + Tailwind 3-tab app (`ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`), live Recharts ECG + attribution markers, FHIR/Receipt inspector, Break-Glass UI, `/verify?vp=...` QR flow, [`docs/STAGE_DEMO_SCRIPT.md`](docs/STAGE_DEMO_SCRIPT.md) & Google Slides deck. |
 
 ---
 
@@ -77,15 +77,27 @@ auraguard/
 
 ---
 
-## Quick Git Onboarding
+## Quick Start on Merged `main`
 
 ```bash
 git clone https://github.com/royal5493/AuraGuard.git
 cd AuraGuard
 
-git checkout feature/edge-telemetry-ai   # @royal5493 (Person 1)
-git checkout feature/security-backend    # @TanviPatibandla (Person 2)
-git checkout feature/frontend-ui         # @CHAITANYA-THURANGI (Person 3)
+# 1. Install backend & edge Python dependencies
+pip install -r backend/requirements.txt -r edge_sim/requirements.txt
+
+# 2. Initialize deterministic Ed25519 keys, 2-of-3 Shamir shares & FDA Sec. 524B sbom_sha256
+python scripts/init_keys.py
+
+# 3. Run integrated test suite & offline QA check
+python -m pytest -v tests/test_edge_pipeline.py tests/test_security_backend.py
+python scripts/run_e2e_demo.py --offline-check
+
+# 4. Run full live stack (in separate terminals)
+uvicorn backend.main:app --host 0.0.0.0 --port 8000
+cd frontend && npm install && npm run dev -- --host 0.0.0.0 --port 5173
+# Open http://localhost:5173/?live=1 and stream MIT-BIH 100 -> 119:
+python -m edge_sim.streamer --base-url http://127.0.0.1:8000 --switch-after 2
 ```
 
 ---

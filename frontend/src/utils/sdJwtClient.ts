@@ -67,6 +67,64 @@ export function buildAlgNoneDowngradeToken(vp: string): string {
   return parts.join('~')
 }
 
+/**
+ * Normalizes either a compact SD-JWT string or a scanned/pasted /verify?vp=... URL
+ * into { vp, nonce, aud }.
+ */
+export function parseVerifierInput(raw: string): { vp: string; nonce?: string; aud?: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { vp: '' }
+
+  const looksLikeUrl =
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('/verify?') ||
+    trimmed.includes('?vp=') ||
+    trimmed.includes('&vp=')
+
+  if (looksLikeUrl) {
+    try {
+      const normalizedUrl = trimmed.startsWith('http')
+        ? trimmed
+        : `${window.location.origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`
+      const parsed = new URL(normalizedUrl)
+      const vpParam = parsed.searchParams.get('vp')
+      if (vpParam) {
+        const kb = extractKbJwtParams(vpParam)
+        return {
+          vp: vpParam.trim(),
+          nonce: parsed.searchParams.get('nonce') ?? kb?.nonce,
+          aud: parsed.searchParams.get('aud') ?? kb?.aud,
+        }
+      }
+    } catch {
+      // Fall through to raw token parse
+    }
+  }
+
+  const kb = extractKbJwtParams(trimmed)
+  return {
+    vp: trimmed,
+    nonce: kb?.nonce,
+    aud: kb?.aud,
+  }
+}
+
+/**
+ * Ensures verify_url embeds nonce and aud exactly once for cross-device /verify?vp=... scans.
+ */
+export function withVerifyChallengeParams(verifyUrl: string, nonce: string, aud: string): string {
+  try {
+    const parsed = new URL(verifyUrl)
+    if (!parsed.searchParams.get('nonce')) parsed.searchParams.set('nonce', nonce)
+    if (!parsed.searchParams.get('aud')) parsed.searchParams.set('aud', aud)
+    return parsed.toString()
+  } catch {
+    const sep = verifyUrl.includes('?') ? '&' : '?'
+    return `${verifyUrl}${sep}nonce=${encodeURIComponent(nonce)}&aud=${encodeURIComponent(aud)}`
+  }
+}
+
 export async function buildMockSdJwtPresentation(
   recordId: string,
   statement: string,

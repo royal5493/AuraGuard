@@ -8,6 +8,8 @@ and outputs EXGnet-inspired R-peak attribution_indices + edge_consistency.
 from __future__ import annotations
 
 import hashlib
+import json
+import warnings
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -37,6 +39,49 @@ def compute_file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+class PortableRandomForestModel:
+    """Version-independent pure-JSON decision forest evaluator fallback."""
+
+    def __init__(self, forest_spec: dict[str, Any]) -> None:
+        self.classes_ = np.asarray(forest_spec["classes"], dtype=int)
+        self.trees = forest_spec["trees"]
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        n_classes = len(self.classes_)
+        rows = np.asarray(X, dtype=np.float64)
+        out = np.zeros((rows.shape[0], n_classes), dtype=np.float64)
+        n_trees = float(len(self.trees))
+        for r_idx, row in enumerate(rows):
+            probs = np.zeros(n_classes, dtype=np.float64)
+            for t in self.trees:
+                node = 0
+                left = t["children_left"]
+                right = t["children_right"]
+                feat = t["feature"]
+                thresh = t["threshold"]
+                while left[node] != right[node]:
+                    node = left[node] if float(row[feat[node]]) <= thresh[node] else right[node]
+                counts = np.asarray(t["value"][node], dtype=np.float64)
+                total = float(np.sum(counts))
+                if total > 0:
+                    probs += counts / total
+            out[r_idx] = probs / n_trees
+        return out
+
+
+def load_pinned_rf_model(model_path: Path) -> Any:
+    """Load joblib RandomForest, falling back cleanly to portable JSON forest on sklearn ABI mismatch."""
+    forest_json = model_path.with_name(f"{model_path.stem}_forest.json")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            return joblib.load(model_path)
+    except Exception:
+        if forest_json.exists():
+            return PortableRandomForestModel(json.loads(forest_json.read_text(encoding="utf-8")))
+        return joblib.load(model_path)
+
+
 class PinnedECGClassifier:
     """Wrapper around pinned scikit-learn RandomForestClassifier (model_v1.joblib)."""
 
@@ -48,7 +93,7 @@ class PinnedECGClassifier:
         self.model_path = model_path
         self.model_hash = compute_file_sha256(model_path)
         self.model_ver = MODEL_VER
-        self.clf = joblib.load(model_path)
+        self.clf = load_pinned_rf_model(model_path)
 
     def predict_epoch(
         self,

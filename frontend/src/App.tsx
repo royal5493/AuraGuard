@@ -253,56 +253,55 @@ export function App() {
     const latest = [...records].reverse().find((r) => r.packet) ?? records[records.length - 1]
     const lastSeq = latest?.packet?.seq ?? latest?.receipt.seq ?? 14
 
-    if (connectionMode === 'LIVE_WS' && latest?.packet) {
-      const basePkt = latest.packet
+    if (connectionMode === 'LIVE_WS') {
+      const endpointMode =
+        mode === 'EXACT_REPLAY'
+          ? 'replay'
+          : mode === 'STEALTH_FDI'
+            ? 'fdi'
+            : mode === 'RATE_WARP'
+              ? 'rate-warp'
+              : 'naive-ml'
       try {
-        if (mode === 'EXACT_REPLAY') {
-          await fetch('/api/v1/ingest', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(basePkt),
-          })
-          return
-        }
-
-        if (mode === 'STEALTH_FDI' || mode === 'NAIVE_ML_BYPASS') {
-          const tamperedSamples = [...basePkt.samples]
-          tamperedSamples[100] = Number((tamperedSamples[100] + 0.35).toFixed(4))
-          const tamperedPkt = {
-            ...basePkt,
-            seq: basePkt.seq + 1,
-            samples: tamperedSamples,
+        const resp = await fetch(`/api/v1/debug/attack/${endpointMode}`, {
+          method: 'POST',
+        })
+        if (resp.ok) {
+          if (wsRef.current?.readyState !== WebSocket.OPEN) {
+            const payload = (await resp.json()) as {
+              ml_only?: { prediction: 'NO_ARRHYTHMIA' | 'ARRHYTHMIA_SUSPECTED'; confidence: number } | null
+              gate_status?: number
+              gate_body?: { error?: string; detail?: string }
+            }
+            const rawStatus = payload.gate_status
+            const gateStatus: BlockedAttackAlert['http_status'] =
+              rawStatus === 401 || rawStatus === 408 || rawStatus === 409 ? rawStatus : 422
+            const errCode = (payload.gate_body?.error ?? 'MERKLE_MISMATCH') as BlockedAttackAlert['error_code']
+            const alert: BlockedAttackAlert = {
+              id: `atk-${Date.now().toString(16)}`,
+              timestamp_utc: new Date().toISOString(),
+              mode,
+              http_status: gateStatus,
+              error_code: errCode,
+              seq: lastSeq + (mode === 'EXACT_REPLAY' ? 0 : 1),
+              detail: payload.gate_body?.detail ?? 'Blocked at Tier 2 Cryptographic Gate.',
+              naive_ml_comparison: payload.ml_only
+                ? {
+                    naive_endpoint: '/api/v1/debug/ml-only',
+                    naive_prediction: payload.ml_only.prediction,
+                    naive_confidence: payload.ml_only.confidence,
+                    auraguard_gate: `HTTP ${gateStatus} ${errCode}`,
+                    auraguard_blocked_before_ai: true,
+                  }
+                : undefined,
+            }
+            setActiveAlert(alert)
+            setBlockedAlerts((prev) => [alert, ...prev.slice(0, 49)])
           }
-          if (mode === 'NAIVE_ML_BYPASS') {
-            await fetch('/api/v1/debug/ml-only', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(tamperedPkt),
-            })
-          }
-          await fetch('/api/v1/ingest', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(tamperedPkt),
-          })
-          return
-        }
-
-        if (mode === 'RATE_WARP') {
-          const stalePkt = {
-            ...basePkt,
-            seq: basePkt.seq + 1,
-            timestamp_utc: new Date(Date.now() - 180_000).toISOString(),
-          }
-          await fetch('/api/v1/ingest', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(stalePkt),
-          })
           return
         }
       } catch {
-        // Fall back to counterfactual simulation if network drops
+        // Fall back to counterfactual simulation if backend unreachable
       }
     }
 

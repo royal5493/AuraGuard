@@ -1,8 +1,10 @@
 {
   "model_ver": "auraguard-rf-v1.0",
   "model_file": "model_v1.joblib",
-  "model_hash": "d79dc2d921ad70bc124bcfed7fd6d54878d82c73a2732fe674e56b601a071f73",
-  "trained_at_utc": "2026-12-12T15:50:36Z",
+  "model_hash": "b4f327c2f50eff270f09a2059f2514a95c7f2a7893ab76bad0721df41996648f",
+  "forest_json_file": "model_v1_forest.json",
+  "forest_json_sha256": "0ba74aabb7e1b73adfa1a1e8014a71b154ded0d149bcbaf04758a20f6a6995eb",
+  "trained_at_utc": "2026-12-13T09:34:19Z",
   "feature_order": [
     "mean",
     "std",
@@ -12,22 +14,22 @@
     "zero_crossings"
   ],
   "feature_importances": {
-    "mean": 0.0193,
-    "std": 0.2672,
-    "max_amp": 0.2231,
-    "qrs_count": 0.0478,
-    "rmssd": 0.4294,
-    "zero_crossings": 0.0132
+    "mean": 0.0348,
+    "std": 0.2718,
+    "max_amp": 0.2558,
+    "qrs_count": 0.0493,
+    "rmssd": 0.3633,
+    "zero_crossings": 0.0249
   },
   "dataset": {
-    "total_epochs": 238,
-    "no_arrhythmia_epochs": 135,
-    "arrhythmia_epochs": 103
+    "total_epochs": 46,
+    "no_arrhythmia_epochs": 23,
+    "arrhythmia_epochs": 23
   },
   "metrics": {
-    "cv_f1_mean": 0.9858,
-    "cv_f1_std": 0.019,
-    "train_accuracy": 0.9958,
-    "train_f1": 0.9952
+    "cv_f1_mean": 0.9333,
+    "cv_f1_std": 0.0544,
+    "train_accuracy": 0.9783,
+    "train_f1": 0.9787
   }
 }

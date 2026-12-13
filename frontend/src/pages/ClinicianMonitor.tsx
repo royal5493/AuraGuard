@@ -65,8 +65,28 @@ export function ClinicianMonitor({
 
   if (!inspectedRecord) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
-        Waiting for first verified 5-second ECG epoch...
+      <div className="space-y-4">
+        <IntegrityBanner
+          latestRecord={null}
+          activeAlert={activeAlert}
+          onDismissAlert={onDismissAlert}
+        />
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 text-center">
+          <p className="text-sm font-medium text-slate-200">
+            Waiting for first verified 5-second ECG epoch...
+          </p>
+          <p className="mt-2 font-mono text-xs text-slate-400">
+            Start streamer:{' '}
+            <code className="rounded bg-slate-950 px-2 py-1 text-teal-300">
+              python -m edge_sim.streamer --base-url http://127.0.0.1:8000 --switch-after 2
+            </code>
+          </p>
+        </div>
+        <AttackBypassPanel
+          onTriggerAttack={onTriggerAttack}
+          latestNaiveComparison={latestNaiveComparison}
+          blockedCount={blockedAlerts.length}
+        />
       </div>
     )
   }

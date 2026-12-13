@@ -423,3 +423,85 @@ def test_rfc9901_sd_jwt_challenge_present_verify_and_security_controls(backend_c
     r_landing = client.get(f"/verify?vp={pres2['sd_jwt_compact']}")
     assert r_landing.status_code == 200
     assert "AuraGuard" in r_landing.text
+    assert "&nonce=" in pres["verify_url"] and "&aud=" in pres["verify_url"]
+
+
+def test_debug_attack_endpoints_and_malformed_edge_cases(backend_ctx, monkeypatch):
+    """Exhaustive edge/adversarial tests across /debug/attack/{mode}, malformed SD-JWT, tampered ciphertext & 404s."""
+    import joblib
+    from backend.inference import PinnedECGInferenceEngine
+
+    client: TestClient = backend_ctx["client"]
+    k_device_priv, _ = backend_ctx["keys"]["k_device"]
+    db_path: Path = backend_ctx["db_path"]
+
+    # 1. All 4 /api/v1/debug/attack/{mode} endpoints drive real crypto/ML gate & WS events
+    with client.websocket_connect("/ws/dashboard") as ws:
+        r_rep = client.post("/api/v1/debug/attack/replay")
+        assert r_rep.status_code == 200 and r_rep.json()["gate_status"] == 409
+        ws_seed = ws.receive_json()
+        ws_rep = ws.receive_json()
+        assert ws_seed["event_type"] == "EPOCH_VERIFIED"
+        assert ws_rep["event_type"] == "ATTACK_BLOCKED"
+        assert ws_rep["alert"]["error_code"] == "REPLAY_DETECTED"
+
+        r_fdi = client.post("/api/v1/debug/attack/fdi")
+        assert r_fdi.status_code == 200 and r_fdi.json()["gate_status"] == 422
+        assert ws.receive_json()["alert"]["error_code"] == "MERKLE_MISMATCH"
+
+        r_rw = client.post("/api/v1/debug/attack/rate-warp")
+        assert r_rw.status_code == 200 and r_rw.json()["gate_status"] == 408
+        assert ws.receive_json()["alert"]["error_code"] == "STALE_TIMESTAMP"
+
+        r_ab = client.post("/api/v1/debug/attack/naive-ml")
+        assert r_ab.status_code == 200
+        ab_json = r_ab.json()
+        assert ab_json["ml_only"]["prediction"] == "NO_ARRHYTHMIA"
+        assert ab_json["ml_only"]["crypto_checked"] is False
+        assert ab_json["gate_status"] == 422
+        ev_ab = ws.receive_json()
+        assert ev_ab["event_type"] == "NAIVE_ML_BYPASS"
+        assert ev_ab["alert"]["naive_ml_comparison"]["auraguard_blocked_before_ai"] is True
+
+    # 2. Out-of-bounds voltage sample (+15 mV) and invalid JSON/length rejected cleanly before AI
+    pkt_oob = _build_signed_packet(
+        k_device_priv=k_device_priv,
+        seq=50,
+        session_id="sess-oob",
+        samples_override=[15.0] * 1800,
+    )
+    assert client.post("/api/v1/ingest", json=pkt_oob).status_code == 422
+    assert client.post("/api/v1/ingest", content=b"{bad-json", headers={"Content-Type": "application/json"}).status_code == 400
+    assert client.post("/api/v1/debug/ml-only", json={"samples": [0.1, 0.2]}).status_code == 422
+
+    # 3. Unknown record_id 404s, malformed SD-JWT, wrong Shamir share, and GCM ciphertext tamper -> clean errors
+    assert client.get("/api/v1/records/rec-missing/fhir").status_code == 404
+    assert client.post("/api/v1/records/rec-missing/decrypt", json={"key_type": "PATIENT"}).status_code == 404
+    assert client.post("/api/v1/present", json={"record_id": "rec-missing", "nonce": "nc-1", "aud": "x"}).status_code == 404
+
+    v_garbage = client.post("/api/v1/verify", json={"vp": "not-a-sd-jwt", "nonce": "nc-1", "aud": "x"}).json()
+    assert v_garbage["verified"] is False and v_garbage["status_code"] == "INVALID_SIGNATURE"
+
+    rec_id = client.get("/api/v1/records").json()["records"][0]["record_id"]
+    bad_bg = client.post(
+        f"/api/v1/records/{rec_id}/decrypt",
+        json={"key_type": "EMERGENCY", "reason_code": "EMERG-CODE-BLUE", "custodian_shares": [{"x": 1, "y_b64u": "AAAA"}]},
+    )
+    assert bad_bg.status_code == 401 and bad_bg.json()["error"] == "INVALID_CUSTODIAN_SHARES"
+
+    # Tamper AES-GCM ciphertext byte -> GCM tag check blocks decryption
+    conn = sqlite3.connect(str(db_path))
+    row = conn.execute("SELECT ciphertext FROM vault_records WHERE record_id = ?", (rec_id,)).fetchone()
+    tampered_ct = bytearray(row[0])
+    tampered_ct[0] ^= 0xFF
+    conn.execute("UPDATE vault_records SET ciphertext = ? WHERE record_id = ?", (bytes(tampered_ct), rec_id))
+    conn.commit()
+    conn.close()
+    r_tamper = client.post(f"/api/v1/records/{rec_id}/decrypt", json={"key_type": "PATIENT"})
+    assert r_tamper.status_code == 401 and r_tamper.json()["error"] == "DECRYPT_FAILED"
+
+    # 4. Backend inference engine survives sklearn pickle ABI failure via portable JSON forest
+    monkeypatch.setattr(joblib, "load", lambda *a, **k: (_ for _ in ()).throw(TypeError("Simulated ABI mismatch")))
+    portable_engine = PinnedECGInferenceEngine()
+    inf_out = portable_engine.predict_epoch(_synthetic_ecg_samples(arrhythmia=True), edge_triage_flag="ARRHYTHMIA")
+    assert inf_out["prediction"] in {"NO_ARRHYTHMIA", "ARRHYTHMIA_SUSPECTED"}

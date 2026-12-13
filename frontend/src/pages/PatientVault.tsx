@@ -19,7 +19,7 @@ import type {
   PresentationResponse,
   VerifiedEpochRecord,
 } from '../types/auraguard'
-import { buildMockSdJwtPresentation } from '../utils/sdJwtClient'
+import { buildMockSdJwtPresentation, withVerifyChallengeParams } from '../utils/sdJwtClient'
 
 interface PatientVaultProps {
   records: VerifiedEpochRecord[]
@@ -62,6 +62,7 @@ export function PatientVault({
   const [reasonCode, setReasonCode] = useState<BreakGlassReasonCode>('EMERG-CODE-BLUE')
   const [busyRecordId, setBusyRecordId] = useState<string | null>(null)
   const [vaultError, setVaultError] = useState<string | null>(null)
+  const [copiedUrl, setCopiedUrl] = useState<boolean>(false)
   const [presentationModal, setPresentationModal] = useState<{
     recordId: string
     data: PresentationResponse
@@ -70,6 +71,7 @@ export function PatientVault({
 
   async function handleGenerateQr(rec: VerifiedEpochRecord) {
     setVaultError(null)
+    setCopiedUrl(false)
     setBusyRecordId(rec.record_id)
     try {
       const challengeForQr =
@@ -97,7 +99,11 @@ export function PatientVault({
           throw new Error(err.detail ?? `POST /api/v1/present failed (${resp.status})`)
         }
         const data = (await resp.json()) as PresentationResponse
-        const urlWithNonce = `${data.verify_url}&nonce=${encodeURIComponent(challengeForQr.nonce)}&aud=${encodeURIComponent(challengeForQr.aud)}`
+        const urlWithNonce = withVerifyChallengeParams(
+          data.verify_url,
+          challengeForQr.nonce,
+          challengeForQr.aud,
+        )
         setPresentationModal({
           recordId: rec.record_id,
           data: { ...data, verify_url: urlWithNonce },
@@ -118,7 +124,11 @@ export function PatientVault({
         recordId: rec.record_id,
         data: {
           ...data,
-          verify_url: `${data.verify_url}&nonce=${encodeURIComponent(challengeForQr.nonce)}&aud=${encodeURIComponent(challengeForQr.aud)}`,
+          verify_url: withVerifyChallengeParams(
+            data.verify_url,
+            challengeForQr.nonce,
+            challengeForQr.aud,
+          ),
         },
         challengeUsed: challengeForQr,
       })
@@ -503,6 +513,18 @@ export function PatientVault({
                 className="min-h-[38px] rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
               >
                 Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(presentationModal.data.verify_url)
+                    .then(() => setCopiedUrl(true))
+                    .catch(() => {})
+                }}
+                className="min-h-[38px] rounded-lg border border-teal-500/50 bg-teal-950/50 px-3.5 py-1.5 text-xs font-medium text-teal-200 hover:bg-teal-900/60"
+              >
+                {copiedUrl ? 'Copied Verify URL!' : 'Copy Verify URL'}
               </button>
               <button
                 type="button"

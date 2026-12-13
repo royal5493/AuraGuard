@@ -15,6 +15,7 @@ env/
 *.pem
 *.key
 keys/
+edge_sim/data/last_valid_packet.json
 .env
 .env.*
 !.env.example

@@ -11,7 +11,7 @@ import type { ChallengeResponse, PresentationResponse, VerifyResponse } from '..
 import {
   buildAlgNoneDowngradeToken,
   buildMockSdJwtPresentation,
-  extractKbJwtParams,
+  parseVerifierInput,
   verifyMockSdJwtPresentation,
 } from '../utils/sdJwtClient'
 
@@ -47,17 +47,17 @@ export function ThirdPartyVerifier({
 
   const handleVerify = useCallback(
     async (tokenOverride?: string, nonceOverride?: string, audOverride?: string) => {
-      const token = (tokenOverride ?? vpInput).trim()
+      const parsed = parseVerifierInput(tokenOverride ?? vpInput)
+      const token = parsed.vp
       if (!token) return
       setVerifierError(null)
       setIsBusy(true)
 
       const urlParams = new URLSearchParams(window.location.search)
-      const kbParams = extractKbJwtParams(token)
       const targetNonce =
-        nonceOverride ?? urlParams.get('nonce') ?? kbParams?.nonce ?? challenge.nonce
+        nonceOverride ?? parsed.nonce ?? urlParams.get('nonce') ?? challenge.nonce
       const targetAud =
-        audOverride ?? urlParams.get('aud') ?? kbParams?.aud ?? challenge.aud
+        audOverride ?? parsed.aud ?? urlParams.get('aud') ?? challenge.aud
 
       try {
         if (connectionMode === 'LIVE_WS') {
@@ -81,8 +81,8 @@ export function ThirdPartyVerifier({
 
         const res = await verifyMockSdJwtPresentation(
           token,
-          challenge.nonce,
-          challenge.aud,
+          targetNonce,
+          targetAud,
           usedNoncesRef.current,
         )
         setResult(res)
@@ -152,11 +152,11 @@ export function ThirdPartyVerifier({
   }
 
   async function handleTestAlgNoneAttack() {
-    const sourceToken = vpInput.trim()
-    if (!sourceToken) return
-    const downgraded = buildAlgNoneDowngradeToken(sourceToken)
+    const parsed = parseVerifierInput(vpInput)
+    if (!parsed.vp) return
+    const downgraded = buildAlgNoneDowngradeToken(parsed.vp)
     setVpInput(downgraded)
-    await handleVerify(downgraded)
+    await handleVerify(downgraded, parsed.nonce, parsed.aud)
   }
 
   async function handleToggleCameraScan() {
@@ -381,7 +381,11 @@ export function ThirdPartyVerifier({
                 <p className="mt-3 text-xs text-red-200">
                   {result.status_code === 'ALG_NOT_ALLOWED'
                     ? 'RFC 8725 strict allowlist blocked non-EdDSA header (alg:none / HS256 downgrade defense).'
-                    : 'Screenshot or token reuse failed replay protection: single-use challenge nonce was already consumed or mismatched. Generate a fresh challenge nonce to re-verify.'}
+                    : result.status_code === 'DISCLOSURE_TAMPERED'
+                      ? 'Integrity check failed: disclosed claim digest or kb+jwt sd_hash does not match issuer _sd array.'
+                      : result.status_code === 'INVALID_SIGNATURE'
+                        ? 'Cryptographic signature verification failed against K_service / K_patient Ed25519 keys.'
+                        : 'Screenshot or token reuse failed replay protection: single-use challenge nonce was already consumed or mismatched. Generate a fresh challenge nonce to re-verify.'}
                 </p>
               )}
             </div>

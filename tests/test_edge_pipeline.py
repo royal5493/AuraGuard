@@ -218,3 +218,64 @@ def test_gate1_and_4mode_attack_suite_end_to_end(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_portable_rf_json_fallback_and_backend_model_sync(monkeypatch):
+    """Ensure inference survives sklearn pickle ABI mismatch via pure-JSON forest fallback."""
+    import joblib
+    import numpy as np
+
+    backend_model = REPO_ROOT / "backend" / "models" / "model_v1.joblib"
+    assert DEFAULT_MODEL_PATH.exists() and backend_model.exists()
+
+    clf_native = PinnedECGClassifier(DEFAULT_MODEL_PATH)
+    assert clf_native.model_hash == PinnedECGClassifier(backend_model).model_hash
+
+    clip_119 = load_clip("119")
+    priv, _ = ensure_device_keypair()
+    pkt_arr = build_epoch_packet(clip_119["samples"][:1800], seq=1, session_id="s-port", priv_key=priv)
+    native_res = clf_native.predict_epoch(pkt_arr["samples"], edge_triage_flag=pkt_arr["edge_triage"]["flag"])
+
+    def _broken_unpickle(*args, **kwargs):
+        raise TypeError("Simulated sklearn cross-version Tree.__cinit__ mismatch")
+
+    monkeypatch.setattr(joblib, "load", _broken_unpickle)
+    clf_portable = PinnedECGClassifier(DEFAULT_MODEL_PATH)
+    portable_res = clf_portable.predict_epoch(pkt_arr["samples"], edge_triage_flag=pkt_arr["edge_triage"]["flag"])
+
+    assert portable_res["prediction"] == native_res["prediction"]
+    assert np.isclose(portable_res["confidence"], native_res["confidence"], atol=1e-4)
+    assert portable_res["model_hash"] == native_res["model_hash"]
+
+
+def test_streamer_cli_base_url_dry_run(tmp_path):
+    """Verify streamer.py supports --base-url CLI flag documented in stage playbook."""
+    import subprocess
+    import sys
+
+    out_last = tmp_path / "last_pkt.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "edge_sim.streamer",
+            "--dry-run",
+            "--count",
+            "2",
+            "--switch-after",
+            "1",
+            "--interval",
+            "0",
+            "--base-url",
+            "http://127.0.0.1:8000",
+            "--save-last",
+            str(out_last),
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "mitdb/100" in proc.stdout and "mitdb/119" in proc.stdout
+    assert out_last.exists()

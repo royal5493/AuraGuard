@@ -12,12 +12,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import joblib
-import numpy as np
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import joblib  # noqa: E402
+import numpy as np  # noqa: E402
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report, f1_score
 from sklearn.model_selection import StratifiedKFold, cross_val_score
@@ -90,11 +95,42 @@ def load_training_clip(record_id: str, data_dir: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+BACKEND_MODEL_DIR = Path(__file__).resolve().parent.parent / "backend" / "models"
+
+
+def serialize_forest_json(clf: RandomForestClassifier) -> dict[str, Any]:
+    """Serialize trained RandomForest trees into pure JSON so inference survives sklearn version upgrades."""
+    trees = []
+    for est in clf.estimators_:
+        t = est.tree_
+        trees.append(
+            {
+                "children_left": t.children_left.tolist(),
+                "children_right": t.children_right.tolist(),
+                "feature": t.feature.tolist(),
+                "threshold": [round(float(x), 10) for x in t.threshold.tolist()],
+                "value": t.value[:, 0, :].tolist(),
+            }
+        )
+    return {
+        "format": "auraguard-rf-forest-v1",
+        "model_ver": MODEL_VER,
+        "classes": [int(c) for c in clf.classes_.tolist()],
+        "feature_order": FEATURE_ORDER,
+        "trees": trees,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train pinned Random Forest model_v1.joblib on MIT-BIH 100 & 119.")
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--out-model", type=Path, default=DEFAULT_MODEL_PATH)
     parser.add_argument("--stride-sec", type=float, default=2.5, help="Sliding window stride in seconds.")
+    parser.add_argument(
+        "--no-sync-backend",
+        action="store_true",
+        help="Do not copy trained model artifacts to backend/models/.",
+    )
     args = parser.parse_args()
 
     stride_samples = max(360, int(args.stride_sec * SAMPLE_RATE_HZ))
@@ -137,6 +173,10 @@ def main() -> None:
     joblib.dump(clf, args.out_model, compress=3)
     model_hash = compute_file_sha256(args.out_model)
 
+    forest_path = args.out_model.with_name(f"{args.out_model.stem}_forest.json")
+    forest_path.write_text(json.dumps(serialize_forest_json(clf), separators=(",", ":")), encoding="utf-8")
+    forest_sha256 = compute_file_sha256(forest_path)
+
     importances = {
         name: round(float(imp), 4)
         for name, imp in zip(FEATURE_ORDER, clf.feature_importances_)
@@ -145,6 +185,8 @@ def main() -> None:
         "model_ver": MODEL_VER,
         "model_file": str(args.out_model.name),
         "model_hash": model_hash,
+        "forest_json_file": forest_path.name,
+        "forest_json_sha256": forest_sha256,
         "trained_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "feature_order": FEATURE_ORDER,
         "feature_importances": importances,
@@ -162,6 +204,11 @@ def main() -> None:
     }
     meta_path = args.out_model.parent / "model_metadata.json"
     meta_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+
+    if not args.no_sync_backend and BACKEND_MODEL_DIR.parent.exists() and args.out_model.parent.resolve() != BACKEND_MODEL_DIR.resolve():
+        BACKEND_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        for src in (args.out_model, forest_path, meta_path):
+            (BACKEND_MODEL_DIR / src.name).write_bytes(src.read_bytes())
 
     print(f"\nSaved pinned model: {args.out_model}")
     print(f"SHA-256 model_hash: {model_hash}")
