@@ -55,10 +55,17 @@ export function IntegrityBanner({
     )
   }
 
-  const merklePreview = latestRecord
-    ? `${latestRecord.packet.batch_merkle_root.slice(0, 12)}…${latestRecord.packet.batch_merkle_root.slice(-6)}`
-    : 'pending'
+  const merkleRoot =
+    latestRecord?.packet?.batch_merkle_root ?? latestRecord?.receipt.batch_merkle_root ?? ''
+  const merklePreview = merkleRoot ? `${merkleRoot.slice(0, 12)}…${merkleRoot.slice(-6)}` : 'pending'
   const discrepancy = latestRecord?.receipt.edge_consistency === 'DISCREPANCY'
+  const seqNum = latestRecord?.packet?.seq ?? latestRecord?.receipt.seq
+  const deviceId = latestRecord?.packet?.device_id ?? latestRecord?.receipt.device_id ?? 'wearable-ecg-001'
+  const preprocessVer =
+    latestRecord?.packet?.preprocess_ver ??
+    latestRecord?.receipt.preprocess_ver ??
+    'dc-rm-bandpass-0.5-40hz-v1'
+  const leadOk = latestRecord?.packet ? latestRecord.packet.rr_plausibility.lead_ok : true
 
   return (
     <section
@@ -94,20 +101,19 @@ export function IntegrityBanner({
                   : 'MERKLE & EdDSA VERIFIED'}
               </span>
               <span className="text-sm font-semibold text-slate-100">
-                Chain of Custody Intact (Epoch #{latestRecord?.packet.seq ?? '—'})
+                Chain of Custody Intact (Epoch #{seqNum ?? '—'})
               </span>
             </div>
             <p className="mt-1 font-mono text-xs text-slate-300">
-              Device={latestRecord?.packet.device_id ?? 'wearable-ecg-001'} · MerkleRoot=
-              {merklePreview} · alg=EdDSA · R–R Guard={' '}
-              {latestRecord?.packet.rr_plausibility.lead_ok ? 'LEAD_OK' : 'CHECK'}
+              Device={deviceId} · MerkleRoot={merklePreview} · alg=EdDSA · R–R Guard={' '}
+              {leadOk ? 'LEAD_OK' : 'CHECK'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs">
           <span className="rounded-md border border-slate-700 bg-slate-900/90 px-2.5 py-1 text-slate-300">
-            Preprocess: {latestRecord?.packet.preprocess_ver ?? 'dc-rm-bandpass-0.5-40hz-v1'}
+            Preprocess: {preprocessVer}
           </span>
         </div>
       </div>

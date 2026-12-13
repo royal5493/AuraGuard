@@ -73,6 +73,7 @@ export interface BlockedAttackAlert {
     | 'STALE_TIMESTAMP'
     | 'INVALID_SIGNATURE'
     | 'ALG_NOT_ALLOWED'
+    | 'UNKNOWN_DEVICE'
   seq: number
   detail: string
   naive_ml_comparison?: {
@@ -87,11 +88,14 @@ export interface BlockedAttackAlert {
 export interface VerifiedEpochRecord {
   record_id: string
   source_record: 'mitdb/100' | 'mitdb/119'
-  packet: TelemetryEpochPacket
+  packet?: TelemetryEpochPacket
   receipt: InferenceReceipt
-  rmssd_ms: number
+  rmssd_ms?: number
   sd_jwt_vc: string
   created_at: string
+  encrypted?: boolean
+  encryption_alg?: string
+  dek_wrapped_for?: string[]
 }
 
 export type BreakGlassReasonCode =
@@ -109,6 +113,25 @@ export interface AuditLogEntry {
   ttl_sec: number
   prev_hash: string
   entry_hash: string
+}
+
+export interface DecryptResponse {
+  record_id: string
+  samples: number[]
+  packet: TelemetryEpochPacket
+  ttl_sec: number
+  expires_at_utc: string | null
+  audit_entry: AuditLogEntry
+  chain_valid: boolean
+  shamir_reconstructed: boolean
+}
+
+export interface BackendHealth {
+  status: string
+  service: string
+  model_ver: string
+  model_hash: string
+  sbom_sha256: string
 }
 
 export interface ChallengeResponse {

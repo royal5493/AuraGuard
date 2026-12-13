@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Activity, Eye, Grid, ZoomIn } from 'lucide-react'
+import { Activity, Eye, Grid, Lock, ZoomIn } from 'lucide-react'
 import {
   CartesianGrid,
   Line,
@@ -16,6 +16,7 @@ import type { VerifiedEpochRecord } from '../types/auraguard'
 interface EcgWaveformPanelProps {
   record: VerifiedEpochRecord
   focusedSampleIdx: number | null
+  onOpenVaultToDecrypt?: () => void
 }
 
 interface EcgDataPoint {
@@ -71,40 +72,45 @@ function downsamplePreservingPeaks(
   return out
 }
 
-export function EcgWaveformPanel({ record, focusedSampleIdx }: EcgWaveformPanelProps) {
+export function EcgWaveformPanel({
+  record,
+  focusedSampleIdx,
+  onOpenVaultToDecrypt,
+}: EcgWaveformPanelProps) {
   const [paperMode, setPaperMode] = useState(false)
   const [showXai, setShowXai] = useState(true)
   const [zoomHalf, setZoomHalf] = useState<'FULL_5S' | 'FIRST_2_5S' | 'SECOND_2_5S'>('FULL_5S')
   const [gainScale, setGainScale] = useState<'10MM' | '20MM'>('10MM')
 
   const { packet, receipt, rmssd_ms, source_record } = record
+  const samples = packet?.samples ?? []
   const attributionSet = useMemo(
     () => new Set(receipt.attribution_indices),
     [receipt.attribution_indices],
   )
 
   const [startIdx, endIdx] = useMemo(() => {
+    if (samples.length === 0) return [0, 1800]
     if (zoomHalf === 'FIRST_2_5S') return [0, 900]
     if (zoomHalf === 'SECOND_2_5S') return [900, 1800]
-    return [0, packet.samples.length]
-  }, [zoomHalf, packet.samples.length])
+    return [0, samples.length]
+  }, [zoomHalf, samples.length])
 
-  const chartData = useMemo(
-    () => downsamplePreservingPeaks(packet.samples, startIdx, endIdx, attributionSet, 640),
-    [packet.samples, startIdx, endIdx, attributionSet],
-  )
+  const chartData = useMemo(() => {
+    if (samples.length === 0) return []
+    return downsamplePreservingPeaks(samples, startIdx, endIdx, attributionSet, 640)
+  }, [samples, startIdx, endIdx, attributionSet])
 
-  const visibleAttributions = useMemo(
-    () =>
-      receipt.attribution_indices
-        .filter((idx) => idx >= startIdx && idx < endIdx)
-        .map((idx) => ({
-          idx,
-          timeSec: Number((idx / 360).toFixed(3)),
-          mv: packet.samples[idx] ?? 0,
-        })),
-    [receipt.attribution_indices, startIdx, endIdx, packet.samples],
-  )
+  const visibleAttributions = useMemo(() => {
+    if (samples.length === 0) return []
+    return receipt.attribution_indices
+      .filter((idx) => idx >= startIdx && idx < endIdx)
+      .map((idx) => ({
+        idx,
+        timeSec: Number((idx / 360).toFixed(3)),
+        mv: samples[idx] ?? 0,
+      }))
+  }, [receipt.attribution_indices, startIdx, endIdx, samples])
 
   const yDomain: [number, number] = gainScale === '20MM' ? [-0.85, 1.15] : [-1.1, 1.5]
   const strokeColor = paperMode
@@ -112,6 +118,41 @@ export function EcgWaveformPanel({ record, focusedSampleIdx }: EcgWaveformPanelP
     : receipt.prediction === 'ARRHYTHMIA_SUSPECTED'
       ? '#f59e0b'
       : '#2dd4bf'
+
+  if (!packet || samples.length === 0) {
+    return (
+      <section
+        aria-label="Encrypted ECG Telemetry Record"
+        className="rounded-xl border border-slate-800 bg-slate-900/75 p-6 shadow-sm"
+      >
+        <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+          <div className="rounded-xl bg-teal-500/15 p-3 text-teal-300">
+            <Lock className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-100">
+              Raw ECG Waveform Encrypted at Rest ({record.record_id} · AES-256-GCM)
+            </h2>
+            <p className="mt-1 max-w-lg text-xs text-slate-400">
+              This stored epoch was fetched from SQLite (<code className="font-mono">GET /api/v1/records</code>).
+              Signed AI provenance and HL7 FHIR metadata are visible below, while raw waveforms stay
+              encrypted until unwrapped via Patient DEK or Break-Glass emergency recovery.
+            </p>
+          </div>
+          {onOpenVaultToDecrypt && (
+            <button
+              type="button"
+              onClick={onOpenVaultToDecrypt}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-500"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Open Patient Vault to Unwrap Waveform
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section
@@ -223,7 +264,7 @@ export function EcgWaveformPanel({ record, focusedSampleIdx }: EcgWaveformPanelP
             HRV (RMSSD)
           </div>
           <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-100">
-            {rmssd_ms.toFixed(1)}{' '}
+            {(rmssd_ms ?? 0).toFixed(1)}{' '}
             <span className="text-xs font-normal text-slate-400">ms</span>
           </div>
         </div>

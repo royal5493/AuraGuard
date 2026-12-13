@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import {
+  Activity,
+  AlertTriangle,
   CheckCircle2,
   Clock,
   KeyRound,
@@ -13,6 +15,7 @@ import type {
   AuditLogEntry,
   BreakGlassReasonCode,
   ChallengeResponse,
+  DecryptResponse,
   PresentationResponse,
   VerifiedEpochRecord,
 } from '../types/auraguard'
@@ -21,10 +24,16 @@ import { buildMockSdJwtPresentation } from '../utils/sdJwtClient'
 interface PatientVaultProps {
   records: VerifiedEpochRecord[]
   auditLog: AuditLogEntry[]
+  auditChainValid: boolean
   activeChallenge: ChallengeResponse
-  onBreakGlassUnlock: (recordId: string, reasonCode: BreakGlassReasonCode) => void
-  onRoutineDecrypt: (recordId: string) => void
-  onSendPresentationToVerifier: (vp: string) => void
+  onBreakGlassUnlock: (
+    recordId: string,
+    reasonCode: BreakGlassReasonCode,
+  ) => Promise<DecryptResponse | null>
+  onRoutineDecrypt: (recordId: string) => Promise<DecryptResponse | null>
+  onSendPresentationToVerifier: (vp: string, challengeUsed: ChallengeResponse) => void
+  onInspectDecryptedInClinician: (recordId: string) => void
+  onEnsureLiveChallenge: () => Promise<ChallengeResponse>
   connectionMode: 'DEMO_SIM' | 'LIVE_WS'
 }
 
@@ -37,75 +46,132 @@ const REASON_CODES: Array<{ code: BreakGlassReasonCode; label: string }> = [
 export function PatientVault({
   records,
   auditLog,
+  auditChainValid,
   activeChallenge,
   onBreakGlassUnlock,
   onRoutineDecrypt,
   onSendPresentationToVerifier,
+  onInspectDecryptedInClinician,
+  onEnsureLiveChallenge,
   connectionMode,
 }: PatientVaultProps) {
-  const [unlockedRecordIds, setUnlockedRecordIds] = useState<Record<string, string>>({})
+  const [unlockedMeta, setUnlockedMeta] = useState<
+    Record<string, { label: string; sampleCount: number; shamir: boolean; expiresAt: string | null }>
+  >({})
   const [breakGlassTarget, setBreakGlassTarget] = useState<string | null>(null)
   const [reasonCode, setReasonCode] = useState<BreakGlassReasonCode>('EMERG-CODE-BLUE')
+  const [busyRecordId, setBusyRecordId] = useState<string | null>(null)
+  const [vaultError, setVaultError] = useState<string | null>(null)
   const [presentationModal, setPresentationModal] = useState<{
     recordId: string
     data: PresentationResponse
+    challengeUsed: ChallengeResponse
   } | null>(null)
 
   async function handleGenerateQr(rec: VerifiedEpochRecord) {
-    const statement =
-      rec.receipt.prediction === 'NO_ARRHYTHMIA'
-        ? 'NO_ARRHYTHMIA_DETECTED'
-        : 'ARRHYTHMIA_REVIEW_REQUIRED'
-    const windowStr = `${rec.receipt.window_start_utc.slice(11, 19)}–${rec.receipt.window_end_utc.slice(11, 19)} UTC`
+    setVaultError(null)
+    setBusyRecordId(rec.record_id)
+    try {
+      const challengeForQr =
+        connectionMode === 'LIVE_WS' ? await onEnsureLiveChallenge() : activeChallenge
 
-    if (connectionMode === 'LIVE_WS') {
-      try {
+      const statement =
+        rec.receipt.prediction === 'NO_ARRHYTHMIA'
+          ? 'NO_ARRHYTHMIA_DETECTED'
+          : 'ARRHYTHMIA_REVIEW_REQUIRED'
+      const windowStr = `${rec.receipt.window_start_utc.slice(11, 19)}–${rec.receipt.window_end_utc.slice(11, 19)} UTC`
+
+      if (connectionMode === 'LIVE_WS') {
         const resp = await fetch('/api/v1/present', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             record_id: rec.record_id,
-            nonce: activeChallenge.nonce,
-            aud: activeChallenge.aud,
+            nonce: challengeForQr.nonce,
+            aud: challengeForQr.aud,
+            base_url: window.location.origin,
           }),
         })
-        if (resp.ok) {
-          const data = (await resp.json()) as PresentationResponse
-          setPresentationModal({ recordId: rec.record_id, data })
-          return
+        if (!resp.ok) {
+          const err = (await resp.json().catch(() => ({}))) as { detail?: string }
+          throw new Error(err.detail ?? `POST /api/v1/present failed (${resp.status})`)
         }
-      } catch {
-        // Fall back to deterministic RFC 9901 mock generator
+        const data = (await resp.json()) as PresentationResponse
+        const urlWithNonce = `${data.verify_url}&nonce=${encodeURIComponent(challengeForQr.nonce)}&aud=${encodeURIComponent(challengeForQr.aud)}`
+        setPresentationModal({
+          recordId: rec.record_id,
+          data: { ...data, verify_url: urlWithNonce },
+          challengeUsed: challengeForQr,
+        })
+        return
       }
+
+      const data = await buildMockSdJwtPresentation(
+        rec.record_id,
+        statement,
+        windowStr,
+        rec.receipt.model_ver,
+        challengeForQr.nonce,
+        challengeForQr.aud,
+      )
+      setPresentationModal({
+        recordId: rec.record_id,
+        data: {
+          ...data,
+          verify_url: `${data.verify_url}&nonce=${encodeURIComponent(challengeForQr.nonce)}&aud=${encodeURIComponent(challengeForQr.aud)}`,
+        },
+        challengeUsed: challengeForQr,
+      })
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : 'Failed to create SD-JWT QR presentation')
+    } finally {
+      setBusyRecordId(null)
     }
-
-    const data = await buildMockSdJwtPresentation(
-      rec.record_id,
-      statement,
-      windowStr,
-      rec.receipt.model_ver,
-      activeChallenge.nonce,
-      activeChallenge.aud,
-    )
-    setPresentationModal({ recordId: rec.record_id, data })
   }
 
-  function confirmBreakGlass() {
+  async function confirmBreakGlass() {
     if (!breakGlassTarget) return
-    onBreakGlassUnlock(breakGlassTarget, reasonCode)
-    setUnlockedRecordIds((prev) => ({
-      ...prev,
-      [breakGlassTarget]: `15m Emergency TTL (${reasonCode})`,
-    }))
+    const targetId = breakGlassTarget
+    setVaultError(null)
+    setBusyRecordId(targetId)
     setBreakGlassTarget(null)
+    try {
+      const res = await onBreakGlassUnlock(targetId, reasonCode)
+      setUnlockedMeta((prev) => ({
+        ...prev,
+        [targetId]: {
+          label: `15m Emergency TTL (${reasonCode})`,
+          sampleCount: res?.samples?.length ?? 1800,
+          shamir: res?.shamir_reconstructed ?? false,
+          expiresAt: res?.expires_at_utc ?? new Date(Date.now() + 900_000).toISOString(),
+        },
+      }))
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : 'Break-Glass emergency decrypt failed')
+    } finally {
+      setBusyRecordId(null)
+    }
   }
 
-  function handleRoutinePatientDecrypt(recordId: string) {
-    onRoutineDecrypt(recordId)
-    setUnlockedRecordIds((prev) => ({
-      ...prev,
-      [recordId]: 'Patient DEK Unwrapped (Routine)',
-    }))
+  async function handleRoutinePatientDecrypt(recordId: string) {
+    setVaultError(null)
+    setBusyRecordId(recordId)
+    try {
+      const res = await onRoutineDecrypt(recordId)
+      setUnlockedMeta((prev) => ({
+        ...prev,
+        [recordId]: {
+          label: 'Patient DEK Unwrapped (Routine)',
+          sampleCount: res?.samples?.length ?? 1800,
+          shamir: false,
+          expiresAt: null,
+        },
+      }))
+    } catch (err) {
+      setVaultError(err instanceof Error ? err.message : 'Patient DEK unwrap failed')
+    } finally {
+      setBusyRecordId(null)
+    }
   }
 
   return (
@@ -118,10 +184,14 @@ export function PatientVault({
               Patient Health Vault (AES-256-GCM Dual-Wrapped DEK)
             </h2>
             <p className="mt-1 text-xs text-slate-400">
-              Day-1/2 mock-backed vault shell (wires to{' '}
-              <code className="font-mono text-teal-300">/api/v1/records</code> &amp;{' '}
-              <code className="font-mono text-teal-300">/api/v1/present</code> on Day 3). Every
-              routine or emergency access appends to the patient-visible SHA-256 audit chain.
+              Mode:{' '}
+              <span className="font-mono text-teal-300">
+                {connectionMode === 'LIVE_WS'
+                  ? 'Live FastAPI Vault (/api/v1/records, /decrypt, /present, /audit)'
+                  : 'Local Simulation Preview'}
+              </span>
+              . Every routine or emergency unwrap appends to the patient-visible SHA-256 audit
+              chain.
             </p>
           </div>
           <div className="rounded-lg border border-teal-500/40 bg-teal-950/40 px-3 py-2 text-right font-mono text-xs">
@@ -131,6 +201,15 @@ export function PatientVault({
             </div>
           </div>
         </div>
+        {vaultError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-red-500/50 bg-red-950/50 px-3 py-2 text-xs text-red-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-red-300" aria-hidden="true" />
+            <span>{vaultError}</span>
+          </div>
+        )}
       </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -148,10 +227,12 @@ export function PatientVault({
             </span>
           </div>
 
-          <div className="max-h-[430px] space-y-2.5 overflow-y-auto pr-1">
+          <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
             {[...records].reverse().map((rec) => {
-              const unlockedLabel = unlockedRecordIds[rec.record_id]
+              const unlocked = unlockedMeta[rec.record_id]
               const isNormal = rec.receipt.prediction === 'NO_ARRHYTHMIA'
+              const seqNum = rec.packet?.seq ?? rec.receipt.seq
+              const isBusy = busyRecordId === rec.record_id
               return (
                 <article
                   key={rec.record_id}
@@ -161,7 +242,7 @@ export function PatientVault({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-sm font-bold text-slate-100">
-                          {rec.record_id} (Epoch #{rec.packet.seq})
+                          {rec.record_id} (Epoch #{seqNum})
                         </span>
                         <span
                           className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
@@ -172,15 +253,20 @@ export function PatientVault({
                         >
                           {rec.receipt.prediction}
                         </span>
-                        {unlockedLabel ? (
+                        {unlocked ? (
                           <span className="inline-flex items-center gap-1 rounded bg-teal-500/20 px-2 py-0.5 font-mono text-[11px] text-teal-200">
                             <Unlock className="h-3 w-3" aria-hidden="true" />
-                            {unlockedLabel}
+                            {unlocked.label}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
                             <Lock className="h-3 w-3" aria-hidden="true" />
                             AES-256-GCM Encrypted
+                          </span>
+                        )}
+                        {unlocked?.shamir && (
+                          <span className="rounded bg-indigo-500/20 px-2 py-0.5 font-mono text-[10px] text-indigo-200">
+                            2-of-3 Shamir Reconstructed
                           </span>
                         )}
                       </div>
@@ -189,14 +275,23 @@ export function PatientVault({
                         <span className="text-slate-300">K_patient</span> &amp;{' '}
                         <span className="text-slate-300">K_recovery</span>
                       </p>
+                      {unlocked && (
+                        <p className="mt-1 font-mono text-[11px] text-teal-300">
+                          Decrypted {unlocked.sampleCount} Lead MLII samples (360 Hz)
+                          {unlocked.expiresAt
+                            ? ` · Emergency window ends ${new Date(unlocked.expiresAt).toLocaleTimeString()}`
+                            : ''}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => handleGenerateQr(rec)}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-500"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
                     >
                       <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
                       Generate Zero-PII SD-JWT QR
@@ -204,8 +299,9 @@ export function PatientVault({
 
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => handleRoutinePatientDecrypt(rec.record_id)}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
                     >
                       <KeyRound className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
                       Patient Unwrap DEK
@@ -213,12 +309,24 @@ export function PatientVault({
 
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() => setBreakGlassTarget(rec.record_id)}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-900/60"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-900/60 disabled:opacity-50"
                     >
                       <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                       Break-Glass (15m TTL)
                     </button>
+
+                    {unlocked && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectDecryptedInClinician(rec.record_id)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-teal-500/50 bg-teal-950/50 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-900/60"
+                      >
+                        <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                        View ECG Strip
+                      </button>
+                    )}
                   </div>
                 </article>
               )
@@ -235,43 +343,58 @@ export function PatientVault({
             <h3 className="text-sm font-semibold text-slate-100">
               CERT-In 180d Audit Hash Chain
             </h3>
-            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-300">
+            <span
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-semibold ${
+                auditChainValid
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-red-500/20 text-red-300'
+              }`}
+            >
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              chain_valid: true
+              chain_valid: {String(auditChainValid)}
             </span>
           </div>
 
-          <div className="max-h-[430px] space-y-2.5 overflow-y-auto pr-1">
-            {[...auditLog].reverse().map((entry) => (
-              <div
-                key={entry.id}
-                className={`rounded-lg border p-3 text-xs ${
-                  entry.action === 'BREAK_GLASS_DECRYPT'
-                    ? 'border-amber-500/40 bg-amber-950/25'
-                    : 'border-slate-800 bg-slate-950/75'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-slate-100">
-                    #{entry.id} · {entry.action}
-                  </span>
-                  {entry.ttl_sec > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
-                      <Clock className="h-3 w-3" aria-hidden="true" />
-                      {Math.round(entry.ttl_sec / 60)}m TTL
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-slate-300">
-                  Record <code className="font-mono">{entry.record_id}</code> · Role:{' '}
-                  <code className="font-mono">{entry.actor_role}</code> · Reason:{' '}
-                  <code className="font-mono text-amber-300">{entry.reason_code}</code>
-                </p>
-                <p className="mt-1 truncate font-mono text-[10px] text-slate-400">
-                  prev={entry.prev_hash.slice(0, 14)}… → entry={entry.entry_hash.slice(0, 14)}…
-                </p>
+          <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-1">
+            {auditLog.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+                No decrypt events logged yet. Click{' '}
+                <strong className="text-slate-200">Patient Unwrap DEK</strong> or{' '}
+                <strong className="text-slate-200">Break-Glass (15m TTL)</strong> to append to
+                the SHA-256 hash chain.
               </div>
-            ))}
+            ) : (
+              [...auditLog].reverse().map((entry) => (
+                <div
+                  key={entry.id}
+                  className={`rounded-lg border p-3 text-xs ${
+                    entry.action === 'BREAK_GLASS_DECRYPT'
+                      ? 'border-amber-500/40 bg-amber-950/25'
+                      : 'border-slate-800 bg-slate-950/75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-100">
+                      #{entry.id} · {entry.action}
+                    </span>
+                    {entry.ttl_sec > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                        <Clock className="h-3 w-3" aria-hidden="true" />
+                        {Math.round(entry.ttl_sec / 60)}m TTL
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-slate-300">
+                    Record <code className="font-mono">{entry.record_id}</code> · Role:{' '}
+                    <code className="font-mono">{entry.actor_role}</code> · Reason:{' '}
+                    <code className="font-mono text-amber-300">{entry.reason_code}</code>
+                  </p>
+                  <p className="mt-1 truncate font-mono text-[10px] text-slate-400">
+                    prev={entry.prev_hash.slice(0, 14)}… → entry={entry.entry_hash.slice(0, 14)}…
+                  </p>
+                </div>
+              ))
+            )}
           </div>
         </section>
       </div>
@@ -323,7 +446,7 @@ export function PatientVault({
               </button>
               <button
                 type="button"
-                onClick={confirmBreakGlass}
+                onClick={() => void confirmBreakGlass()}
                 className="min-h-[38px] rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
               >
                 Confirm &amp; Log Access
@@ -346,8 +469,9 @@ export function PatientVault({
               IETF RFC 9901 Zero-PII QR ({presentationModal.recordId})
             </h3>
             <p className="mt-1 text-xs text-slate-300">
-              Bound to verifier challenge <code className="font-mono">{activeChallenge.nonce}</code>{' '}
-              via Holder <code className="font-mono">kb+jwt</code> (DPDP data minimization).
+              Bound to verifier challenge{' '}
+              <code className="font-mono">{presentationModal.challengeUsed.nonce}</code> via Holder{' '}
+              <code className="font-mono">kb+jwt</code> (DPDP data minimization).
             </p>
 
             <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
@@ -383,7 +507,10 @@ export function PatientVault({
               <button
                 type="button"
                 onClick={() => {
-                  onSendPresentationToVerifier(presentationModal.data.sd_jwt_compact)
+                  onSendPresentationToVerifier(
+                    presentationModal.data.sd_jwt_compact,
+                    presentationModal.challengeUsed,
+                  )
                   setPresentationModal(null)
                 }}
                 className="min-h-[38px] rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-teal-500"

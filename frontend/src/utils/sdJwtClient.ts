@@ -12,7 +12,8 @@ function base64UrlEncode(str: string): string {
 }
 
 function base64UrlDecode(b64u: string): string {
-  const padded = b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64u.length % 4)) % 4)
+  const padded =
+    b64u.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64u.length % 4)) % 4)
   const binary = atob(padded)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
@@ -28,6 +29,44 @@ async function sha256B64u(input: string): Promise<string> {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+/**
+ * Extracts unverified nonce and aud from a scanned compact SD-JWT's trailing kb+jwt
+ * so a smartphone browser opening /verify?vp=... can submit the matching challenge to /api/v1/verify,
+ * where the backend validates signatures and atomically consumes the single-use SQLite nonce.
+ */
+export function extractKbJwtParams(vp: string): { nonce?: string; aud?: string } | null {
+  try {
+    const parts = vp.trim().split('~')
+    if (parts.length < 2) return null
+    const kbJwt = parts[parts.length - 1]
+    const segments = kbJwt.split('.')
+    if (segments.length !== 3) return null
+    const payload = JSON.parse(base64UrlDecode(segments[1])) as {
+      nonce?: unknown
+      aud?: unknown
+    }
+    return {
+      nonce: typeof payload.nonce === 'string' ? payload.nonce : undefined,
+      aud: typeof payload.aud === 'string' ? payload.aud : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Mutates an SD-JWT issuer header to alg=none for demonstrating RFC 8725 downgrade defense.
+ */
+export function buildAlgNoneDowngradeToken(vp: string): string {
+  const parts = vp.trim().split('~')
+  if (parts.length < 2) return vp
+  const issuerSegs = parts[0].split('.')
+  if (issuerSegs.length !== 3) return vp
+  const forgedHdr = base64UrlEncode(JSON.stringify({ typ: 'dc+sd-jwt', alg: 'none' }))
+  parts[0] = `${forgedHdr}.${issuerSegs[1]}.`
+  return parts.join('~')
+}
+
 export async function buildMockSdJwtPresentation(
   recordId: string,
   statement: string,
@@ -38,7 +77,9 @@ export async function buildMockSdJwtPresentation(
 ): Promise<PresentationResponse> {
   const discStatement = base64UrlEncode(JSON.stringify(['s-9f1a2b3c', 'statement', statement]))
   const discWindow = base64UrlEncode(JSON.stringify(['s-4d5e6f7a', 'window_utc', windowRange]))
-  const discPiiHidden = base64UrlEncode(JSON.stringify(['s-hidden01', 'abha_id', '91-4821-7712-0091']))
+  const discPiiHidden = base64UrlEncode(
+    JSON.stringify(['s-hidden01', 'abha_id', '91-4821-7712-0091']),
+  )
 
   const sdDigests = await Promise.all([
     sha256B64u(discStatement),
@@ -77,7 +118,7 @@ export async function buildMockSdJwtPresentation(
 
   return {
     sd_jwt_compact: sdJwtCompact,
-    verify_url: `${window.location.origin}/?tab=verifier&vp=${encodeURIComponent(sdJwtCompact)}`,
+    verify_url: `${window.location.origin}/verify?vp=${encodeURIComponent(sdJwtCompact)}`,
     masked_fields: ['patient_name', 'abha_id', 'raw_ecg_waveform', 'confidence'],
     disclosed_fields: {
       statement,

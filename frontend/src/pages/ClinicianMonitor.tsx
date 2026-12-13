@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pause, Play, RefreshCw, Sparkles } from 'lucide-react'
 import { AttackBypassPanel } from '../components/AttackBypassPanel'
 import { EcgWaveformPanel } from '../components/EcgWaveformPanel'
@@ -25,6 +25,8 @@ interface ClinicianMonitorProps {
   onChangeDemoSource: (src: 'mitdb/100' | 'mitdb/119') => void
   onStepEpoch: (discrepancyTest?: boolean) => void
   liveFhirByRecord: Record<string, FhirBundle>
+  onEnsureFhirLoaded: (recordId: string) => void
+  onOpenVault: () => void
   connectionMode: 'DEMO_SIM' | 'LIVE_WS'
 }
 
@@ -42,6 +44,8 @@ export function ClinicianMonitor({
   onChangeDemoSource,
   onStepEpoch,
   liveFhirByRecord,
+  onEnsureFhirLoaded,
+  onOpenVault,
   connectionMode,
 }: ClinicianMonitorProps) {
   const [focusedSampleIdx, setFocusedSampleIdx] = useState<number | null>(null)
@@ -49,6 +53,12 @@ export function ClinicianMonitor({
   const latestRecord = records[records.length - 1] ?? null
   const inspectedRecord =
     records.find((r) => r.record_id === selectedRecordId) ?? latestRecord
+
+  useEffect(() => {
+    if (connectionMode === 'LIVE_WS' && inspectedRecord) {
+      onEnsureFhirLoaded(inspectedRecord.record_id)
+    }
+  }, [connectionMode, inspectedRecord, onEnsureFhirLoaded])
 
   const latestNaiveComparison =
     blockedAlerts.find((a) => a.naive_ml_comparison)?.naive_ml_comparison ?? null
@@ -67,72 +77,80 @@ export function ClinicianMonitor({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-semibold text-slate-200">Telemetry Stream:</span>
-          <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
-            <button
-              type="button"
-              onClick={() => onChangeDemoSource('mitdb/100')}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                demoSource === 'mitdb/100'
-                  ? 'bg-teal-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              mitdb/100 (Normal)
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeDemoSource('mitdb/119')}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                demoSource === 'mitdb/119'
-                  ? 'bg-amber-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              mitdb/119 (Arrhythmia)
-            </button>
-          </div>
+          {connectionMode === 'DEMO_SIM' ? (
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+              <button
+                type="button"
+                onClick={() => onChangeDemoSource('mitdb/100')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  demoSource === 'mitdb/100'
+                    ? 'bg-teal-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                mitdb/100 (Normal)
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeDemoSource('mitdb/119')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  demoSource === 'mitdb/119'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                mitdb/119 (Arrhythmia)
+              </button>
+            </div>
+          ) : (
+            <span className="rounded-md border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1 font-mono text-xs text-emerald-200">
+              Live FastAPI Backend (:8000)
+            </span>
+          )}
           <span className="font-mono text-[11px] text-slate-400">
             Source: {connectionMode === 'LIVE_WS' ? 'WS /ws/dashboard' : 'Local MIT-BIH Sim'}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleStreaming}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
-          >
-            {isStreaming ? (
-              <>
-                <Pause className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                Pause 5s Stream
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                Resume 5s Stream
-              </>
-            )}
-          </button>
+        {connectionMode === 'DEMO_SIM' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleStreaming}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700"
+            >
+              {isStreaming ? (
+                <>
+                  <Pause className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                  Pause 5s Stream
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                  Resume 5s Stream
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onStepEpoch(false)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-950/60 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-900/60"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Emit Next Epoch
-          </button>
+            <button
+              type="button"
+              onClick={() => onStepEpoch(false)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-teal-500/40 bg-teal-950/60 px-3 py-1.5 text-xs font-medium text-teal-200 transition hover:bg-teal-900/60"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Emit Next Epoch
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onStepEpoch(true)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-900/50"
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Test Tier Discrepancy
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => onStepEpoch(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-900/50"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Test Tier Discrepancy
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Integrity Banner */}
@@ -146,6 +164,7 @@ export function ClinicianMonitor({
       <EcgWaveformPanel
         record={inspectedRecord}
         focusedSampleIdx={focusedSampleIdx}
+        onOpenVaultToDecrypt={onOpenVault}
       />
 
       {/* Two-Column Lower Grid: Left (Attack Guard + Epoch Feed), Right (Receipt & FHIR Inspector) */}
@@ -175,6 +194,8 @@ export function ClinicianMonitor({
               {[...records].reverse().map((rec) => {
                 const selected = rec.record_id === inspectedRecord.record_id
                 const isArr = rec.receipt.prediction === 'ARRHYTHMIA_SUSPECTED'
+                const seqNum = rec.packet?.seq ?? rec.receipt.seq
+                const bpmText = rec.packet ? `${rec.packet.edge_triage.estimated_bpm} BPM` : 'AES-GCM Encrypted'
                 return (
                   <button
                     key={rec.record_id}
@@ -191,13 +212,13 @@ export function ClinicianMonitor({
                   >
                     <div className="flex items-center gap-2.5">
                       <span className="font-mono font-bold text-slate-200">
-                        #{rec.packet.seq}
+                        #{seqNum}
                       </span>
                       <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                         {rec.source_record}
                       </span>
                       <span className="font-mono text-slate-300 tabular-nums">
-                        {rec.packet.edge_triage.estimated_bpm} BPM
+                        {bpmText}
                       </span>
                     </div>
 

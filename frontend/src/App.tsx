@@ -7,9 +7,11 @@ import { ThirdPartyVerifier } from './pages/ThirdPartyVerifier'
 import type {
   AttackMode,
   AuditLogEntry,
+  BackendHealth,
   BlockedAttackAlert,
   BreakGlassReasonCode,
   ChallengeResponse,
+  DecryptResponse,
   FhirBundle,
   VerifiedEpochRecord,
 } from './types/auraguard'
@@ -29,17 +31,22 @@ function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequeste
       : tabParam === 'vault'
         ? 'vault'
         : 'clinician'
-  return { tab, vpParam, liveRequested: params.get('live') === '1' }
+  return { tab, vpParam, liveRequested: params.get('live') === '1' || Boolean(vpParam) }
 }
 
 export function App() {
   const initialRoute = getInitialRouteState()
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab)
-  const [records, setRecords] = useState<VerifiedEpochRecord[]>(() => createInitialSeedRecords())
+  const [records, setRecords] = useState<VerifiedEpochRecord[]>(() =>
+    initialRoute.liveRequested ? [] : createInitialSeedRecords(),
+  )
   const [selectedRecordId, setSelectedRecordId] = useState<string>('rec-0014')
   const [activeAlert, setActiveAlert] = useState<BlockedAttackAlert | null>(null)
   const [blockedAlerts, setBlockedAlerts] = useState<BlockedAttackAlert[]>([])
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOG)
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>(
+    initialRoute.liveRequested ? [] : INITIAL_AUDIT_LOG,
+  )
+  const [auditChainValid, setAuditChainValid] = useState<boolean>(true)
   const [challenge, setChallenge] = useState<ChallengeResponse>(() => createMockChallenge())
   const [verifierInitialVp, setVerifierInitialVp] = useState<string>(initialRoute.vpParam)
 
@@ -49,10 +56,47 @@ export function App() {
     initialRoute.liveRequested ? 'LIVE_WS' : 'DEMO_SIM',
   )
   const [liveStatusMsg, setLiveStatusMsg] = useState<string>('Local MIT-BIH Sim Ready')
-  const [liveFhirByRecord] = useState<Record<string, FhirBundle>>({})
+  const [liveFhirByRecord, setLiveFhirByRecord] = useState<Record<string, FhirBundle>>({})
 
   const nextSeqRef = useRef<number>(15)
   const wsRef = useRef<WebSocket | null>(null)
+  const fetchedFhirIdsRef = useRef<Set<string>>(new Set())
+
+  const refreshLiveChallenge = useCallback(async (): Promise<ChallengeResponse> => {
+    if (connectionMode !== 'LIVE_WS') {
+      const next = createMockChallenge()
+      setChallenge(next)
+      return next
+    }
+    const resp = await fetch('/api/v1/challenge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aud: 'verifier-insurer-demo' }),
+    })
+    if (!resp.ok) {
+      throw new Error(`POST /api/v1/challenge failed (${resp.status})`)
+    }
+    const next = (await resp.json()) as ChallengeResponse
+    setChallenge(next)
+    return next
+  }, [connectionMode])
+
+  const ensureFhirLoaded = useCallback(
+    async (recordId: string) => {
+      if (connectionMode !== 'LIVE_WS' || fetchedFhirIdsRef.current.has(recordId)) return
+      fetchedFhirIdsRef.current.add(recordId)
+      try {
+        const resp = await fetch(`/api/v1/records/${encodeURIComponent(recordId)}/fhir`)
+        if (resp.ok) {
+          const bundle = (await resp.json()) as FhirBundle
+          setLiveFhirByRecord((prev) => ({ ...prev, [recordId]: bundle }))
+        }
+      } catch {
+        fetchedFhirIdsRef.current.delete(recordId)
+      }
+    },
+    [connectionMode],
+  )
 
   const stepDemoEpoch = useCallback(
     (discrepancyTest = false) => {
@@ -78,7 +122,7 @@ export function App() {
     return () => window.clearInterval(timer)
   }, [isStreaming, connectionMode, stepDemoEpoch])
 
-  // Optional live backend WebSocket connection (activated on demand via Live Backend toggle)
+  // Live Backend Sync + WebSocket (activated on demand or via ?live=1 / ?vp=...)
   useEffect(() => {
     if (connectionMode !== 'LIVE_WS') {
       if (wsRef.current) {
@@ -89,67 +133,176 @@ export function App() {
       return
     }
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/dashboard`)
-    wsRef.current = ws
-    setLiveStatusMsg('Connecting to WS /ws/dashboard…')
+    let cancelled = false
 
-    ws.onopen = () => {
-      setLiveStatusMsg('Live Backend Connected (WS /ws/dashboard)')
-    }
-
-    ws.onmessage = (evt) => {
+    async function syncSnapshotAndConnectWs() {
+      setLiveStatusMsg('Checking FastAPI Backend (:8000)…')
       try {
-        const msg = JSON.parse(evt.data as string) as {
-          event_type?: string
-          record?: VerifiedEpochRecord
-          alert?: BlockedAttackAlert
+        const [healthResp, recResp, auditResp] = await Promise.all([
+          fetch('/health'),
+          fetch('/api/v1/records'),
+          fetch('/api/v1/audit'),
+        ])
+        if (!recResp.ok) throw new Error('Backend /api/v1/records check failed')
+
+        let modelVer = 'auraguard-rf-v1.0'
+        const healthCt = healthResp.headers.get('content-type') ?? ''
+        if (healthResp.ok && healthCt.includes('application/json')) {
+          const health = (await healthResp.json()) as BackendHealth
+          modelVer = health.model_ver
         }
-        if (msg.event_type === 'EPOCH_VERIFIED' && msg.record) {
-          const rec = msg.record
-          setRecords((prev) => [...prev.slice(-19), rec])
-          setSelectedRecordId(rec.record_id)
-          setActiveAlert(null)
-        } else if (
-          (msg.event_type === 'ATTACK_BLOCKED' || msg.event_type === 'NAIVE_ML_BYPASS') &&
-          msg.alert
-        ) {
-          const alert = msg.alert
-          setActiveAlert(alert)
-          setBlockedAlerts((prev) => [alert, ...prev])
+        if (cancelled) return
+
+        const recJson = (await recResp.json()) as { records?: VerifiedEpochRecord[] }
+        const remoteRecords = recJson.records ?? []
+        setRecords((prev) => {
+          const packetById = new Map<string, VerifiedEpochRecord['packet']>()
+          for (const p of prev) {
+            if (p.packet) packetById.set(p.record_id, p.packet)
+          }
+          return remoteRecords.map((r) => ({
+            ...r,
+            packet: packetById.get(r.record_id) ?? r.packet,
+          }))
+        })
+        if (remoteRecords.length > 0) {
+          setSelectedRecordId(remoteRecords[remoteRecords.length - 1].record_id)
+        }
+
+        if (auditResp.ok && !cancelled) {
+          const auditJson = (await auditResp.json()) as {
+            entries?: AuditLogEntry[]
+            chain_valid?: boolean
+          }
+          setAuditLog(auditJson.entries ?? [])
+          setAuditChainValid(auditJson.chain_valid ?? true)
+        }
+
+        if (!cancelled) {
+          await refreshLiveChallenge().catch(() => {})
+        }
+
+        if (cancelled) return
+
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws/dashboard`)
+        wsRef.current = ws
+        setLiveStatusMsg(`Live (${modelVer}) · Connecting WS…`)
+
+        ws.onopen = () => {
+          if (!cancelled) {
+            setLiveStatusMsg(`Live Backend Connected (${modelVer})`)
+          }
+        }
+
+        ws.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data as string) as {
+              event_type?: string
+              record?: VerifiedEpochRecord
+              alert?: BlockedAttackAlert
+            }
+            if (msg.event_type === 'EPOCH_VERIFIED' && msg.record) {
+              const rec = msg.record
+              setRecords((prev) => {
+                const filtered = prev.filter((r) => r.record_id !== rec.record_id)
+                return [...filtered.slice(-19), rec]
+              })
+              setSelectedRecordId(rec.record_id)
+              setActiveAlert(null)
+            } else if (
+              (msg.event_type === 'ATTACK_BLOCKED' || msg.event_type === 'NAIVE_ML_BYPASS') &&
+              msg.alert
+            ) {
+              const alert = msg.alert
+              setActiveAlert(alert)
+              setBlockedAlerts((prev) => [alert, ...prev.slice(0, 49)])
+            }
+          } catch {
+            // Ignore malformed frame
+          }
+        }
+
+        ws.onerror = () => {
+          if (!cancelled) {
+            setLiveStatusMsg('WS interrupted — Backend REST active')
+          }
         }
       } catch {
-        // Ignore malformed frame
+        if (!cancelled) {
+          setLiveStatusMsg('Backend :8000 offline — using Local MIT-BIH Sim')
+          setRecords((prev) => (prev.length === 0 ? createInitialSeedRecords() : prev))
+          setAuditLog((prev) => (prev.length === 0 ? INITIAL_AUDIT_LOG : prev))
+          setConnectionMode('DEMO_SIM')
+        }
       }
     }
 
-    ws.onerror = () => {
-      setLiveStatusMsg('Backend :8000 unreachable — switched back to Local MIT-BIH Sim')
-      setConnectionMode('DEMO_SIM')
-    }
+    void syncSnapshotAndConnectWs()
 
     return () => {
-      ws.close()
-      wsRef.current = null
+      cancelled = true
+      if (wsRef.current) {
+        wsRef.current.close()
+        wsRef.current = null
+      }
     }
-  }, [connectionMode])
+  }, [connectionMode, refreshLiveChallenge])
 
   async function handleTriggerAttack(mode: AttackMode) {
-    const latest = records[records.length - 1]
-    const lastSeq = latest?.packet.seq ?? 14
+    const latest = [...records].reverse().find((r) => r.packet) ?? records[records.length - 1]
+    const lastSeq = latest?.packet?.seq ?? latest?.receipt.seq ?? 14
 
-    if (connectionMode === 'LIVE_WS' && latest && mode === 'NAIVE_ML_BYPASS') {
+    if (connectionMode === 'LIVE_WS' && latest?.packet) {
+      const basePkt = latest.packet
       try {
-        const naiveResp = await fetch('/api/v1/debug/ml-only', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(latest.packet),
-        })
-        if (naiveResp.ok) {
-          // Live backend comparison succeeds; fall through to alert banner
+        if (mode === 'EXACT_REPLAY') {
+          await fetch('/api/v1/ingest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(basePkt),
+          })
+          return
+        }
+
+        if (mode === 'STEALTH_FDI' || mode === 'NAIVE_ML_BYPASS') {
+          const tamperedSamples = [...basePkt.samples]
+          tamperedSamples[100] = Number((tamperedSamples[100] + 0.35).toFixed(4))
+          const tamperedPkt = {
+            ...basePkt,
+            seq: basePkt.seq + 1,
+            samples: tamperedSamples,
+          }
+          if (mode === 'NAIVE_ML_BYPASS') {
+            await fetch('/api/v1/debug/ml-only', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(tamperedPkt),
+            })
+          }
+          await fetch('/api/v1/ingest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(tamperedPkt),
+          })
+          return
+        }
+
+        if (mode === 'RATE_WARP') {
+          const stalePkt = {
+            ...basePkt,
+            seq: basePkt.seq + 1,
+            timestamp_utc: new Date(Date.now() - 180_000).toISOString(),
+          }
+          await fetch('/api/v1/ingest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(stalePkt),
+          })
+          return
         }
       } catch {
-        // Fallback to counterfactual simulation
+        // Fall back to counterfactual simulation if network drops
       }
     }
 
@@ -158,7 +311,28 @@ export function App() {
     setBlockedAlerts((prev) => [alert, ...prev])
   }
 
-  function handleBreakGlassUnlock(recordId: string, reasonCode: BreakGlassReasonCode) {
+  async function handleBreakGlassUnlock(
+    recordId: string,
+    reasonCode: BreakGlassReasonCode,
+  ): Promise<DecryptResponse | null> {
+    if (connectionMode === 'LIVE_WS') {
+      const resp = await fetch(`/api/v1/records/${encodeURIComponent(recordId)}/decrypt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key_type: 'EMERGENCY', reason_code: reasonCode }),
+      })
+      const data = (await resp.json()) as DecryptResponse & { detail?: string }
+      if (!resp.ok) {
+        throw new Error(data.detail ?? `Break-Glass unlock failed (${resp.status})`)
+      }
+      setRecords((prev) =>
+        prev.map((r) => (r.record_id === recordId ? { ...r, packet: data.packet } : r)),
+      )
+      setAuditLog((prev) => [...prev, data.audit_entry])
+      setAuditChainValid(data.chain_valid)
+      return data
+    }
+
     setAuditLog((prev) => {
       const prevHash = prev[prev.length - 1]?.entry_hash ?? '0'.repeat(64)
       const nextId = (prev[prev.length - 1]?.id ?? 0) + 1
@@ -178,9 +352,28 @@ export function App() {
         },
       ]
     })
+    return null
   }
 
-  function handleRoutineDecrypt(recordId: string) {
+  async function handleRoutineDecrypt(recordId: string): Promise<DecryptResponse | null> {
+    if (connectionMode === 'LIVE_WS') {
+      const resp = await fetch(`/api/v1/records/${encodeURIComponent(recordId)}/decrypt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key_type: 'PATIENT', reason_code: 'PATIENT_SELF_VIEW' }),
+      })
+      const data = (await resp.json()) as DecryptResponse & { detail?: string }
+      if (!resp.ok) {
+        throw new Error(data.detail ?? `Patient DEK decrypt failed (${resp.status})`)
+      }
+      setRecords((prev) =>
+        prev.map((r) => (r.record_id === recordId ? { ...r, packet: data.packet } : r)),
+      )
+      setAuditLog((prev) => [...prev, data.audit_entry])
+      setAuditChainValid(data.chain_valid)
+      return data
+    }
+
     setAuditLog((prev) => {
       const prevHash = prev[prev.length - 1]?.entry_hash ?? '0'.repeat(64)
       const nextId = (prev[prev.length - 1]?.id ?? 0) + 1
@@ -200,11 +393,10 @@ export function App() {
         },
       ]
     })
+    return null
   }
 
-  function handleRefreshChallenge() {
-    setChallenge(createMockChallenge())
-  }
+  const latestRecordId = records[records.length - 1]?.record_id ?? null
 
   return (
     <div className="min-h-screen bg-[#060d14] text-slate-100">
@@ -266,9 +458,16 @@ export function App() {
 
           <button
             type="button"
-            onClick={() =>
-              setConnectionMode((m) => (m === 'DEMO_SIM' ? 'LIVE_WS' : 'DEMO_SIM'))
-            }
+            onClick={() => {
+              setConnectionMode((m) => {
+                const next = m === 'DEMO_SIM' ? 'LIVE_WS' : 'DEMO_SIM'
+                if (next === 'DEMO_SIM') {
+                  setRecords((prev) => (prev.length === 0 ? createInitialSeedRecords() : prev))
+                  setAuditLog((prev) => (prev.length === 0 ? INITIAL_AUDIT_LOG : prev))
+                }
+                return next
+              })
+            }}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition ${
               connectionMode === 'LIVE_WS'
                 ? 'border-emerald-500/50 bg-emerald-950/50 text-emerald-200'
@@ -296,7 +495,7 @@ export function App() {
             activeAlert={activeAlert}
             onDismissAlert={() => setActiveAlert(null)}
             blockedAlerts={blockedAlerts}
-            onTriggerAttack={handleTriggerAttack}
+            onTriggerAttack={(mode) => void handleTriggerAttack(mode)}
             isStreaming={isStreaming}
             onToggleStreaming={() => setIsStreaming((v) => !v)}
             demoSource={demoSource}
@@ -310,6 +509,8 @@ export function App() {
             }}
             onStepEpoch={stepDemoEpoch}
             liveFhirByRecord={liveFhirByRecord}
+            onEnsureFhirLoaded={(id) => void ensureFhirLoaded(id)}
+            onOpenVault={() => setActiveTab('vault')}
             connectionMode={connectionMode}
           />
         )}
@@ -318,13 +519,20 @@ export function App() {
           <PatientVault
             records={records}
             auditLog={auditLog}
+            auditChainValid={auditChainValid}
             activeChallenge={challenge}
             onBreakGlassUnlock={handleBreakGlassUnlock}
             onRoutineDecrypt={handleRoutineDecrypt}
-            onSendPresentationToVerifier={(vp) => {
+            onSendPresentationToVerifier={(vp, challengeUsed) => {
+              setChallenge(challengeUsed)
               setVerifierInitialVp(vp)
               setActiveTab('verifier')
             }}
+            onInspectDecryptedInClinician={(id) => {
+              setSelectedRecordId(id)
+              setActiveTab('clinician')
+            }}
+            onEnsureLiveChallenge={refreshLiveChallenge}
             connectionMode={connectionMode}
           />
         )}
@@ -332,8 +540,9 @@ export function App() {
         {activeTab === 'verifier' && (
           <ThirdPartyVerifier
             challenge={challenge}
-            onRefreshChallenge={handleRefreshChallenge}
+            onRefreshChallenge={refreshLiveChallenge}
             initialVp={verifierInitialVp}
+            latestRecordId={latestRecordId}
             connectionMode={connectionMode}
           />
         )}
