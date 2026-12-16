@@ -53,7 +53,16 @@ from backend.crypto_utils import (
 from backend.db.store import DEFAULT_DB_PATH, VaultStore, parse_utc_iso, utc_now_iso
 from backend.fhir_mapper import build_fhir_bundle
 from backend.inference import PREPROCESS_VER, PinnedECGInferenceEngine, verify_server_rr_plausibility
-from backend.sd_jwt_utils import create_sd_jwt_presentation, issue_sd_jwt_vc, verify_sd_jwt_vp
+from backend.sd_jwt_utils import (
+    create_sd_jwt_presentation,
+    issue_sd_jwt_vc,
+    issue_soc_incident_sd_jwt,
+    verify_sd_jwt_vp,
+)
+from sentinel_soc.agents import SentinelOrchestrator
+from sentinel_soc.benchmark import run_sir_alert_benchmark
+from sentinel_soc.models import InvestigationCase
+from sentinel_soc.telemetry_store import AUTHORIZED_SOURCES, SocTelemetryStore
 
 FRESHNESS_WINDOW_SEC = 30.0
 BREAK_GLASS_TTL_SEC = 900
@@ -83,6 +92,23 @@ class VerifyRequest(BaseModel):
     vp: str = Field(min_length=1)
     nonce: str = Field(min_length=1)
     aud: str = Field(default="verifier-insurer-demo", min_length=1)
+
+
+class SocInvestigateRequest(BaseModel):
+    scenario_id: str = Field(default="APT-CLOUD-IAM-01", min_length=1)
+    test_rbac_guard: bool = True
+
+
+class SocApprovalRequest(BaseModel):
+    decision: Literal["APPROVE", "REJECT"]
+    analyst_id: str = Field(default="analyst-l2-soc", min_length=1)
+    rationale: str = Field(default="Verified correlation facts and approved proportionate containment.", min_length=1)
+
+
+class SocPresentQrRequest(BaseModel):
+    nonce: str = Field(min_length=1)
+    aud: str = Field(default="verifier-insurer-demo", min_length=1)
+    base_url: str | None = None
 
 
 class DashboardConnectionManager:
@@ -222,6 +248,13 @@ def create_app(
     store = VaultStore(resolved_db_path)
     engine = PinnedECGInferenceEngine(model_path=model_path)
     ws_manager = DashboardConnectionManager()
+    k_service_priv_init, _ = keys["k_service"]
+    soc_telemetry = SocTelemetryStore()
+    soc_orchestrator = SentinelOrchestrator(
+        store=soc_telemetry,
+        k_service_priv=k_service_priv_init,
+        sbom_sha256=sbom_sha256,
+    )
 
     # Recent /debug/ml-only observations keyed by (session_id, seq) and merkle root for A/B correlation
     recent_naive_evals: dict[str, dict[str, Any]] = {}
@@ -882,6 +915,135 @@ def create_app(
             "<p>Open this <code>/verify?vp=...</code> URL via the Vite frontend (:5173) or POST <code>{vp, nonce, aud}</code> to <code>/api/v1/verify</code>.</p>"
             f"<code>{escaped_vp}</code></body></html>"
         )
+
+    # ------------------------------------------------------------------
+    # GENISYS '27 (PS-06 Sentinel) — Agentic SOC Analyst APIs
+    # ------------------------------------------------------------------
+
+    def _resolve_origin(request: Request, explicit_base: str | None) -> str:
+        origin = explicit_base.rstrip("/") if explicit_base else ""
+        if not origin:
+            origin = (request.headers.get("origin") or "").rstrip("/")
+        if not origin:
+            proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
+            host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost:5173"
+            origin = f"{proto}://{host}"
+        return origin
+
+    @app.get("/api/v1/soc/scenarios")
+    def list_soc_scenarios() -> dict[str, Any]:
+        return {
+            "scenarios": soc_telemetry.list_scenarios(),
+            "authorized_sources": AUTHORIZED_SOURCES,
+        }
+
+    @app.get("/api/v1/soc/investigations")
+    def list_soc_investigations() -> dict[str, Any]:
+        return {"investigations": store.list_soc_investigations()}
+
+    @app.get("/api/v1/soc/investigations/{case_id}")
+    def get_soc_investigation(case_id: str) -> JSONResponse:
+        found = store.get_soc_investigation(case_id)
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "NOT_FOUND", "detail": f"Case {case_id} not found"})
+        return JSONResponse(status_code=200, content=found)
+
+    @app.post("/api/v1/soc/investigate")
+    async def run_soc_investigation(req: SocInvestigateRequest) -> JSONResponse:
+        if req.scenario_id not in soc_telemetry.scenarios:
+            return JSONResponse(
+                status_code=404,
+                content={"error": "NOT_FOUND", "detail": f"Unknown SOC scenario: {req.scenario_id}"},
+            )
+        case = soc_orchestrator.investigate(req.scenario_id, test_rbac_guard=req.test_rbac_guard)
+
+        audit_row = store.append_audit_entry(
+            record_id=case.case_id,
+            actor_role="SENTINEL_ORCHESTRATOR",
+            action="SOC_INVESTIGATE",
+            reason_code=f"{case.verdict} (replan={case.replan_count})",
+            ttl_sec=0,
+        )
+        case.audit_entry_ids.append(audit_row["id"])
+        case_dict = case.model_dump()
+        store.save_soc_investigation(case_dict)
+        await ws_manager.broadcast({"event_type": "SOC_CASE_UPDATED", "case": case_dict})
+        return JSONResponse(status_code=200, content=case_dict)
+
+    @app.post("/api/v1/soc/investigations/{case_id}/approve")
+    async def approve_soc_containment(case_id: str, req: SocApprovalRequest) -> JSONResponse:
+        existing = store.get_soc_investigation(case_id)
+        if existing is None:
+            return JSONResponse(status_code=404, content={"error": "NOT_FOUND", "detail": f"Case {case_id} not found"})
+        case_obj = InvestigationCase.model_validate(existing)
+        updated = soc_orchestrator.apply_human_decision(
+            case=case_obj,
+            decision=req.decision,
+            analyst_id=req.analyst_id,
+            rationale=req.rationale,
+        )
+        audit_row = store.append_audit_entry(
+            record_id=case_id,
+            actor_role=f"HUMAN_ANALYST:{req.analyst_id}",
+            action="HITL_CONTAINMENT_APPROVED" if req.decision == "APPROVE" else "HITL_CONTAINMENT_REJECTED",
+            reason_code=req.rationale[:80],
+            ttl_sec=0,
+        )
+        updated.audit_entry_ids.append(audit_row["id"])
+        _, chain_valid = store.list_audit_entries()
+        case_dict = updated.model_dump()
+        store.save_soc_investigation(case_dict)
+        await ws_manager.broadcast({"event_type": "SOC_CASE_UPDATED", "case": case_dict})
+        return JSONResponse(status_code=200, content={**case_dict, "audit_chain_valid": chain_valid})
+
+    @app.post("/api/v1/soc/investigations/{case_id}/present-qr")
+    def present_soc_incident_qr(case_id: str, req: SocPresentQrRequest, request: Request) -> JSONResponse:
+        existing = store.get_soc_investigation(case_id)
+        if existing is None:
+            return JSONResponse(status_code=404, content={"error": "NOT_FOUND", "detail": f"Case {case_id} not found"})
+        k_service_priv, _ = keys["k_service"]
+        k_patient_priv, k_patient_pub = keys["k_patient"]
+        alert = existing["alert"]
+        sd_vc = issue_soc_incident_sd_jwt(
+            case_id=case_id,
+            verdict=existing["verdict"],
+            status=existing["status"],
+            window_start_utc=existing["created_at_utc"],
+            window_end_utc=existing["updated_at_utc"],
+            host_id=alert["host_id"],
+            user_id=alert["user_id"],
+            src_ip=alert["src_ip"],
+            k_service_priv=k_service_priv,
+            k_patient_pub=k_patient_pub,
+        )
+        pres = create_sd_jwt_presentation(
+            sd_jwt_vc=sd_vc,
+            k_patient_priv=k_patient_priv,
+            nonce=req.nonce,
+            aud=req.aud,
+        )
+        origin = _resolve_origin(request, req.base_url)
+        verify_url = (
+            f"{origin}/verify?vp={quote(pres['sd_jwt_compact'], safe='')}"
+            f"&nonce={quote(req.nonce, safe='')}&aud={quote(req.aud, safe='')}"
+        )
+        existing["sd_jwt_vc"] = pres["sd_jwt_compact"]
+        existing["verify_url"] = verify_url
+        store.save_soc_investigation(existing)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "sd_jwt_compact": pres["sd_jwt_compact"],
+                "verify_url": verify_url,
+                "masked_fields": pres["masked_fields"],
+                "disclosed_fields": pres["disclosed_fields"],
+            },
+        )
+
+    @app.get("/api/v1/soc/benchmark")
+    def get_soc_benchmark() -> dict[str, Any]:
+        k_service_priv, _ = keys["k_service"]
+        return run_sir_alert_benchmark(k_service_priv=k_service_priv, sbom_sha256=sbom_sha256)
 
     return app
 

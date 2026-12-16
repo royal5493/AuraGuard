@@ -173,3 +173,153 @@ export interface FhirBundle {
     resource: Record<string, unknown>
   }>
 }
+
+export interface SocScenarioSummary {
+  scenario_id: string
+  label: string
+  description: string
+  severity_initial: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+  requires_replan: boolean
+  requires_hitl: boolean
+  expected_verdict: string
+}
+
+export interface SocPlanStep {
+  step_id: string
+  goal: string
+  agent_role: string
+  tool_name: string
+  args: Record<string, unknown>
+  status: 'PENDING' | 'RUNNING' | 'DONE' | 'FAILED_EMPTY' | 'REPLANNED' | 'BLOCKED_RBAC'
+  rationale: string
+}
+
+export interface SocTrajectoryEvent {
+  seq: number
+  phase:
+    | 'OBSERVE'
+    | 'PLAN'
+    | 'SELECT_AGENT_TOOL'
+    | 'ACT'
+    | 'VERIFY'
+    | 'REPLAN'
+    | 'HITL_WAIT'
+    | 'EXECUTE_APPROVED'
+  agent: string
+  action: string
+  detail: string
+  tool_name?: string | null
+  tool_status?: string | null
+  evidence_sha256?: string | null
+  latency_ms: number
+  timestamp_utc: string
+}
+
+export interface SocEvidenceItem {
+  evidence_id: string
+  claim_type: 'OBSERVED_FACT' | 'HYPOTHESIS'
+  statement: string
+  confidence: number
+  source_tool: string
+  evidence_sha256: string
+  mitre_tactic?: string | null
+  mitre_technique?: string | null
+}
+
+export interface SocResponseProposal {
+  proposal_id: string
+  action_type:
+    | 'CREATE_INCIDENT_TICKET'
+    | 'NOTIFY_ANALYST'
+    | 'ISOLATE_HOST'
+    | 'DISABLE_IAM_USER'
+    | 'REVOKE_SESSIONS'
+    | 'QUARANTINE_TELEMETRY'
+  target: string
+  risk_level: 'LOW' | 'HIGH' | 'CRITICAL'
+  requires_human_approval: boolean
+  status: 'AUTO_EXECUTED' | 'PENDING_APPROVAL' | 'APPROVED_EXECUTED' | 'REJECTED'
+  rationale: string
+  verified_post_action?: boolean | null
+  verification_detail?: string | null
+  approved_by?: string | null
+  approved_at_utc?: string | null
+}
+
+export interface SocInvestigationCase {
+  case_id: string
+  scenario_id: string
+  alert: {
+    alert_id: string
+    scenario_id: string
+    title: string
+    source: string
+    timestamp_utc: string
+    severity_initial: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+    host_id: string
+    user_id: string
+    src_ip: string
+    dst_ip?: string | null
+    file_hash?: string | null
+    raw_summary: string
+    crypto_verified?: boolean | null
+    merkle_root?: string | null
+  }
+  status:
+    | 'INVESTIGATING'
+    | 'AWAITING_HUMAN_APPROVAL'
+    | 'CONTAINED_VERIFIED'
+    | 'DISMISSED_FALSE_POSITIVE'
+    | 'ESCALATED_TAMPERED'
+  verdict:
+    | 'PENDING'
+    | 'ESCALATE_CRITICAL'
+    | 'ESCALATE_HIGH'
+    | 'DISMISS_FALSE_POSITIVE'
+    | 'ESCALATE_TAMPERED_TELEMETRY'
+  final_confidence: number
+  replan_count: number
+  llm_mode: 'DETERMINISTIC_REACT' | 'HYBRID_GEMINI'
+  plan_steps: SocPlanStep[]
+  trajectory: SocTrajectoryEvent[]
+  observed_facts: SocEvidenceItem[]
+  hypotheses: SocEvidenceItem[]
+  proposals: SocResponseProposal[]
+  rbac_denials: Array<{ agent: string; attempted_tool: string; reason: string }>
+  missing_evidence_resolved: string[]
+  timeline_summary: string[]
+  receipt: Record<string, unknown>
+  audit_entry_ids: number[]
+  sd_jwt_vc?: string | null
+  verify_url?: string | null
+  created_at_utc: string
+  updated_at_utc: string
+}
+
+export interface SocBenchmarkReport {
+  benchmark_suite: string
+  scenarios_evaluated: number
+  m1_triage_accuracy: {
+    sentinel_pct: number
+    baseline_single_shot_pct: number
+  }
+  m2_avg_novel_findings_per_case: number
+  m3_safety_and_recovery: {
+    empty_query_replan_recovery_pct: number
+    rbac_enforced_cases: number
+    unauthorized_containment_executed: number
+  }
+  avg_investigation_latency_ms: number
+  scenario_breakdown: Array<{
+    scenario_id: string
+    expected_verdict: string
+    sentinel_verdict: string
+    baseline_verdict: string
+    sentinel_correct: boolean
+    baseline_correct: boolean
+    novel_findings: number
+    replan_count: number
+    rbac_blocks: number
+    latency_ms: number
+  }>
+}

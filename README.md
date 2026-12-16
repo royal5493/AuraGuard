@@ -1,21 +1,32 @@
-# AuraGuard v2.0: Verifiable Medical Telemetry & Privacy-Preserving Health Provenance
+# AuraGuard & AuraGuard Sentinel (PS-06 Agentic SOC + Verifiable Telemetry)
 
-**Track:** Health, Privacy & MedTech Security (HackZ'26)  
-**Sprint Scope:** 3 Members × 4 Days × 2 Hours/Day (24 Team-Hours Total)
+**Active Event Target:** **GENISYS '27 — Problem Statement 06 (`Sentinel: Agentic SOC Analyst`)**, E-Summit '27, MNIT Jaipur  
+**Original Base:** **AuraGuard v2.0** (Verifiable Medical Telemetry, Signed Clinical AI Receipts & RFC 9901 SD-JWT VC)
 
-AuraGuard establishes an end-to-end, cryptographically verifiable chain of custody from simulated wearable ECG telemetry to explainable clinical AI receipts, encrypted patient storage, and zero-PII IETF RFC 9901 SD-JWT VC QR presentations.
+AuraGuard Sentinel combines a **5-agent least-privilege SOC investigation system** (`observe → plan → tool → verify → re-plan → HITL containment`) with AuraGuard's **cryptographic chain of custody** (`Ed25519` / RFC 8725 `alg == "EdDSA"`, CERT-In 180d SHA-256 hash-chained `audit_log`, `AES-256-GCM` dual-wrapped DEKs, and pure-Python **IETF RFC 9901 `SD-JWT VC`** Zero-PII QR proofs).
 
 ---
 
-## Team Assignments & Dedicated Branches
+## GENISYS '27 PS-06 Milestones & Deliverables
 
-Each team member owns a dedicated feature branch and module guide so all three streams build in parallel against frozen Day-1 contracts and merge cleanly into `main`:
+- **Submission Deck (`.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) *(replace `[Your Institution Name]` on Slide 1 prior to upload before **21 Dec 2026, 1:29 PM IST**)*
+- **Live Stage Playbook:** [`docs/GENISYS27_DEMO_SCRIPT.md`](docs/GENISYS27_DEMO_SCRIPT.md)
+- **Design Specification:** [`docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md`](docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md)
+- **Agentic SOC Engine (`sentinel_soc/`):**
+  - `SentinelOrchestrator` + 5 specialised least-privilege agents (`TriageAgent`, `LogCorrelationAgent`, `IdentityContextAgent`, `ThreatIntelAgent`, `ResponseGovernorAgent`) + optional Gemini 2.5 Flash reasoning enrichment with deterministic offline fallback.
+  - **Alert-Bench Empty-Query Guard (`arXiv:2612.08243v1`):** Empty EDR responses force a compensating **`RE-PLAN`** instead of false dismissal.
+  - **Mandatory HITL & RBAC Broker (`sentinel_soc/tools.py`):** Blocks unauthorized scope escalation (`CAPABILITY_DENIED`) and disruptive containment (`ISOLATE_HOST`, `DISABLE_IAM_USER`) without human approval, followed by post-action `verify_containment_state()`.
+  - **UI Workspace (`frontend/src/pages/SentinelSocDesk.tsx`):** Accessible via the **`Agentic SOC (GENISYS '27)`** tab (`/?live=1&tab=soc`).
 
-| Member | GitHub Handle | Email | Role & Branch | Module Guide & Scope |
-| :--- | :--- | :--- | :--- | :--- |
-| **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | **Person 1: Edge Telemetry & AI**<br/>`feature/edge-telemetry-ai` *(merged into `main`)* | [`edge-telemetry-ai/README.md`](edge-telemetry-ai/README.md) — Local MIT-BIH clips (`100`, `119`), `0.5–40 Hz` filter + `30–200 BPM` R–R guard, 5s SHA-256 Merkle + `Ed25519` signer, RF model + portable JSON forest + `attribution_indices`, 4-mode `attack_sim.py`. |
-| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2: Security Backend & VC**<br/>`feature/security-backend` *(merged into `main`)* | [`security-backend/README.md`](security-backend/README.md) — `init_keys.py` (`Ed25519` + `sbom_sha256`), FastAPI `/ingest` guard + `/debug/*` + `/ws/dashboard`, `AES-256-GCM` dual DEK vault + 15m TTL Break-Glass hash chain, HL7 FHIR R4 `Provenance`, pure-Python IETF RFC 9901 `SD-JWT VC` + `kb+jwt`. |
-| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3: Frontend UI & Pitch**<br/>`feature/frontend-ui` *(merged into `main`)* | [`frontend-ui/README.md`](frontend-ui/README.md) — React (Vite) + Tailwind 3-tab app (`ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`), live Recharts ECG + attribution markers, FHIR/Receipt inspector, Break-Glass UI, `/verify?vp=...` QR flow, [`docs/STAGE_DEMO_SCRIPT.md`](docs/STAGE_DEMO_SCRIPT.md) & Google Slides deck. |
+---
+
+## Team Assignments (`royal5493/AuraGuard`)
+
+| Member | GitHub Handle | Email | Role & Scope |
+| :--- | :--- | :--- | :--- |
+| **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | **Person 1:** `edge_sim/` Telemetry & `sentinel_soc/telemetry_store.py` / `benchmark.py` (Issues `#15`, `#16`, `#19`, `#20`) |
+| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2:** `backend/` Security Core & `sentinel_soc/agents.py` / `tools.py` + `/api/v1/soc/*` (Issues `#15`, `#17`, `#19`, `#20`) |
+| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3 (Easy Role):** `frontend/` (`SentinelSocDesk.tsx`, `ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`) & 10-Slide GENISYS '27 `.pptx` (Issues `#15`, `#18`, `#19`, `#20`) |
 
 ---
 

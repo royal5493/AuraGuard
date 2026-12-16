@@ -1,40 +1,34 @@
-# AuraGuard v2.0 — Session Handoff
+# AuraGuard & AuraGuard Sentinel — Session Handoff
 
 ## 01 The goal
-Integrate all three team feature streams (`feature/edge-telemetry-ai`, `feature/security-backend`, `feature/frontend-ui`) into `main` on `https://github.com/royal5493/AuraGuard`, resolve cross-module and cross-version compatibility bugs, and verify the complete AuraGuard v2.0 full-stack system across unit tests, CLI pipelines, API security gates, WebSockets, and desktop/mobile browser E2E flows.
+Pivot and upgrade **Team AuraGuard** (`https://github.com/royal5493/AuraGuard`) for **GENISYS '27 (E-Summit '27, MNIT Jaipur)** under **Problem Statement 06: Sentinel (`Agentic SOC Analyst` — Domain #3 Cybersecurity & Responsible AI)** ahead of the **21 Dec 2026, 1:29 PM IST** Round 1 PPTX submission deadline — finishing engineering/integration by **19 Dec** (2 days early) and finalizing the 10-slide `.pptx` & demo by **20 Dec** (1 day early).
 
 ## 02 Where things stand
-- **Merged all 3 feature branches into `main`** (`@CHAITANYA-THURANGI`, `@royal5493`, `@TanviPatibandla`) cleanly and fixed integration/compatibility defects across edge, backend, and frontend.
-- **GitHub Issues:** Issues `#1`–`#9` and `#11`–`#14` (`13` of `14`) are **CLOSED**. Only **Issue `#10`** remains open for human physical rehearsal (scanning the QR from a real smartphone over mobile hotspot + `ngrok http 5173` and recording the 2-minute backup MP4 video).
-- **Verified checks on `main`:**
-  - `python -m pytest -v tests/test_edge_pipeline.py tests/test_security_backend.py`: **15/15 PASSED** (`test_edge_pipeline.py`: 9, `test_security_backend.py`: 6).
-  - `python scripts/run_e2e_demo.py --base-url http://127.0.0.1:8000` (against live `uvicorn`): **PASSED** in `0.18s` (offline QA, `mitdb/100 -> 119` switch ingest, 4-mode attack suite, HL7 FHIR R4 bundle, RFC 9901 `SD-JWT` PASS + replay reject).
-  - `python -m edge_sim.streamer --base-url http://127.0.0.1:8000` and `python -m edge_sim.attack_sim --mode all --base-url http://127.0.0.1:8000`: **PASSED**.
-  - `npm run build` (`tsc -b && vite build` in `frontend/`): **PASSED** (`4.24s`).
-  - Live Browser E2E (`http://127.0.0.1:5173/?live=1`, desktop `1440x900` + mobile `390x844` `/verify?vp=...` + offline Demo Engine): **0** `console.error`, **0** `pageerror`, **0** HTTP 5xx errors across all flows (4 live attack buttons, FHIR inspector, Patient Vault DEK unwrap, 15m TTL Break-Glass with 2-of-3 Shamir, decrypted XAI ECG strip, RFC 9901 QR PASS, replay reject, RFC 8725 `alg:none` reject).
+- **GENISYS '27 Milestones, Issues & Team Emails Sent:**
+  - Created Milestones `#6` (`Due 19 Dec` Code & QA) and `#7` (`Due 20 Dec` Final PPTX & Upload) plus Issues `#15`–`#20` assigned across Chaitanya (`@CHAITANYA-THURANGI`, Easy Role: `#18`, `#19`, `#20`), Jaswanth (`@royal5493`: `#15`, `#16`, `#19`, `#20`), and Tanvi (`@TanviPatibandla`: `#15`, `#17`, `#19`, `#20`).
+  - Sent personalized assignment emails via `chaitanyathurangi001@gmail.com` to all 3 team members (`IDs`: `1a27f68351c186d0`, `1a27f6840ac32f95`, `1a27f684ca0127b7`).
+- **Complete Working PS-06 `AuraGuard Sentinel` Prototype Implemented & Verified:**
+  - `sentinel_soc/`: Full `SentinelOrchestrator` (`observe -> plan -> select agent/tool -> act -> verify -> re-plan`), 5 specialised agents, RBAC `SocToolBroker`, 4 correlated telemetry scenarios (incl. Alert-Bench empty-EDR `RE-PLAN`, HITL KMS containment, benign scanner FP dismissal, and spoofed IoMT `Ed25519` guard), + `SIR-AlertBench` evaluator.
+  - `backend/` & `frontend/`: `/api/v1/soc/*` FastAPI routes, SQLite `soc_investigations` + shared CERT-In SHA-256 `audit_log` + RFC 9901 Zero-PII SOC Escalation QR, and `SentinelSocDesk.tsx` (`Agentic SOC (GENISYS '27)` tab).
+  - **Tests & QA:** `npm run build` (`tsc -b && vite build`) clean; `18/18` pytest passing (`test_edge_pipeline.py`, `test_security_backend.py`, `test_sentinel_soc.py`); live desktop (`1440x900`) & mobile (`390x844`) browser verification passed with `0` console errors, `0` page errors, `0` HTTP >= 500 errors.
+- **10-Slide GENISYS '27 Deck & Playbook:**
+  - Created 10-slide Google Slides presentation `1swO8ZMdMhqVW1CzYs5jX3zoHyjFRSg6-_HNuDyRwi-c`, visually audited all 10 PNGs (fixed Slide 2 title/subtitle layout & Slide 4 RBAC card text fit), exported the verified 10-slide `.pptx` (`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`, `341,453` bytes), and created `docs/GENISYS27_DEMO_SCRIPT.md`.
 
 ## 03 Files involved
-- `scripts/train_rf_model.py`, `edge_sim/inference_helper.py`, `backend/inference.py`, `edge_sim/models/model_v1.joblib`, `edge_sim/models/model_v1_forest.json`, `edge_sim/models/model_metadata.json`, `backend/models/*` — Portable pure-JSON decision-forest fallback + synced RF artifacts.
-- `edge_sim/streamer.py` — Added `--base-url` CLI flag matching `docs/STAGE_DEMO_SCRIPT.md`.
-- `backend/main.py` — Shared `_evaluate_ml_only` & `_evaluate_ingest` helpers, `POST /api/v1/debug/attack/{mode}`, and `&nonce=&aud=` embedded in `POST /api/v1/present` `verify_url`.
-- `frontend/src/App.tsx`, `frontend/src/pages/ClinicianMonitor.tsx`, `frontend/src/pages/PatientVault.tsx`, `frontend/src/pages/ThirdPartyVerifier.tsx`, `frontend/src/utils/sdJwtClient.ts` — Live attack buttons wired via `/api/v1/debug/attack/{mode}`, URL-or-token `parseVerifierInput`, deduplicated `withVerifyChallengeParams`, Copy Verify URL action, and live onboarding panel.
-- `tests/test_edge_pipeline.py`, `tests/test_security_backend.py` — Expanded coverage for portable RF fallback, model sync, streamer `--base-url`, `/debug/attack/{mode}`, WS events, malformed SD-JWT, wrong Shamir shares, GCM ciphertext tamper, and 404s.
-- `.gitignore`, `README.md`, `handoff.md`
+- `sentinel_soc/__init__.py`, `sentinel_soc/models.py`, `sentinel_soc/telemetry_store.py`, `sentinel_soc/tools.py`, `sentinel_soc/agents.py`, `sentinel_soc/benchmark.py`
+- `backend/db/schema.sql`, `backend/db/store.py`, `backend/sd_jwt_utils.py`, `backend/main.py`
+- `frontend/src/types/auraguard.ts`, `frontend/src/data/mockSocFixtures.ts`, `frontend/src/pages/SentinelSocDesk.tsx`, `frontend/src/App.tsx`
+- `tests/test_sentinel_soc.py`, `docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md`, `docs/GENISYS27_DEMO_SCRIPT.md`, `docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`, `README.md`, `handoff.md`
 
 ## 04 What changed
-1. Resolved `handoff.md` merge cleanly across the three feature branches into `main`.
-2. Fixed cross-version `scikit-learn` pickle crash (`Tree.__cinit__ TypeError`) by retraining `model_v1.joblib` for `1.9.1`, exporting `model_v1_forest.json`, syncing `edge_sim/models/` and `backend/models/`, and adding `PortableRandomForestModel` automatic JSON fallback in both `edge_sim/inference_helper.py` and `backend/inference.py`.
-3. Fixed `scripts/train_rf_model.py` (`sys.path` for direct `python scripts/train_rf_model.py`) and `edge_sim/streamer.py` (`--base-url`).
-4. Added `POST /api/v1/debug/attack/{mode}` in `backend/main.py` (using shared `_evaluate_ingest` / `_evaluate_ml_only` without weakening `/api/v1/ingest`) and updated `App.tsx` so all 4 Clinician Monitor attack buttons trigger authentic SQLite/crypto/WS gate events in `?live=1` mode.
-5. Hardened QR URL & Verifier UX (`parseVerifierInput`, `withVerifyChallengeParams`, `Copy Verify URL`, clearer rejection explanations) and ignored runtime `edge_sim/data/last_valid_packet.json`.
+- Added PS-06 `AuraGuard Sentinel` multi-agent SOC package cleanly atop the verified AuraGuard v2.0 cryptographic & audit backbone without breaking any existing endpoints or tests.
+- Built 10-slide GENISYS '27 presentation aligned strictly to the official MNIT E-Summit '27 Round 1 rubric (`Alert-Bench` `arXiv:2612.08243v1`, `AgentSOC` `arXiv:2604.20134v1`, `SIR-Bench` `arXiv:2604.12040v1`).
 
 ## 05 What failed + why
-- **Baseline clone `scikit-learn 1.9.1` crash on peer `1.10.0` pickle (`Fixed`):** Retrained + added pure-JSON `PortableRandomForestModel` fallback so future environments on different `scikit-learn` versions load seamlessly without pickle crashes.
-- **Browser `POST /api/v1/ingest` attack simulation lacked `K_device` key (`Fixed`):** Added `POST /api/v1/debug/attack/{mode}` server-side simulator feeding the real ingest/ML gate while `/api/v1/ingest` stays strict.
-- **`streamer.py --base-url` unrecognized CLI argument (`Fixed`):** Added `--base-url` override to `edge_sim/streamer.py`.
-- **`src/App.tsx` TypeScript narrowing (`Fixed`):** Narrowed `gate_status` to `BlockedAttackAlert['http_status']` (`401 | 408 | 409 | 422`).
-- **Remaining physical device & video work (Not automatable here):** `ngrok` is not installed locally and physical smartphone hotspot scanning + 2-minute stage MP4 capture require human hardware (`Issue #10`).
+- Initial `test_sentinel_soc.py` caught `KeyError: 'mfa_verified'` on second IAM event row in `APT-CLOUD-IAM-01` (`Fixed` via defensive `.get()` + explicit scenario lookup check).
+- Slide 2 title wrapped into subtitle and Slide 4 RBAC card overflowed (`Fixed` and visually confirmed on re-exported PNGs).
+- Google Drive `export --format pptx` initially hit a transient per-minute quota `403 RATE_LIMIT_EXCEEDED` after Slide 2/4 batch updates; resolved cleanly after a 65s cooldown with verified `10`-slide export (`341,453` bytes).
 
 ## 06 Next step
-1. Install/run `ngrok http 5173` on the demo laptop connected to your mobile hotspot alongside `uvicorn backend.main:app --host 0.0.0.0 --port 8000` and `cd frontend && npm run dev -- --host 0.0.0.0 --port 5173`.
-2. Scan the RFC 9901 QR with a physical smartphone camera (`VERIFIED PASS` then immediate replay `NONCE_USED_OR_EXPIRED`), record the 2-minute backup MP4 video per `docs/STAGE_DEMO_SCRIPT.md`, and close Issue `#10`.
+1. Team member uploads finalized `.pptx` (`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx` after replacing `[Your Institution Name]` on Slide 1 in Google Slides `1swO8ZMdMhqVW1CzYs5jX3zoHyjFRSg6-_HNuDyRwi-c` -> Download `.pptx`) on `https://esummit.ecellmnit.org.in/events/esummit27-genisys` by **20 Dec 2026** (1 day prior to the **21 Dec 2026, 1:29 PM IST** Round 1 cutoff), then close GitHub Issue `#20`.
+2. Rehearse the 3-minute live walkthrough in `docs/GENISYS27_DEMO_SCRIPT.md` using live `uvicorn backend.main:app` + `http://127.0.0.1:5173/?live=1&tab=soc` ahead of Round 2 Offline Evaluation (`16–17 Jan 2027`, MNIT Jaipur).

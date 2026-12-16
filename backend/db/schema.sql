@@ -37,3 +37,12 @@ CREATE TABLE IF NOT EXISTS challenges (
     expires_at_utc TEXT NOT NULL,
     used INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS soc_investigations (
+    case_id TEXT PRIMARY KEY,
+    scenario_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    case_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);

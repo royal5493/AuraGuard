@@ -286,3 +286,47 @@ class VaultStore:
             )
             self._conn.commit()
             return cur.rowcount == 1
+
+    # ------------------------------------------------------------------
+    # GENISYS '27 Agentic SOC Investigations Store
+    # ------------------------------------------------------------------
+
+    def save_soc_investigation(self, case_dict: dict[str, Any]) -> None:
+        raw = json.dumps(case_dict, separators=(",", ":"), sort_keys=True)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO soc_investigations (
+                    case_id, scenario_id, status, case_json, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(case_id) DO UPDATE SET
+                    status = excluded.status,
+                    case_json = excluded.case_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    case_dict["case_id"],
+                    case_dict["scenario_id"],
+                    case_dict["status"],
+                    raw,
+                    case_dict["created_at_utc"],
+                    case_dict["updated_at_utc"],
+                ),
+            )
+            self._conn.commit()
+
+    def get_soc_investigation(self, case_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT case_json FROM soc_investigations WHERE case_id = ?",
+                (case_id,),
+            ).fetchone()
+            return json.loads(row["case_json"]) if row else None
+
+    def list_soc_investigations(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT case_json FROM soc_investigations ORDER BY rowid DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+            return [json.loads(r["case_json"]) for r in rows]

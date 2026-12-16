@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Lock, QrCode, Radio, ShieldCheck } from 'lucide-react'
+import { Activity, Bot, Lock, QrCode, Radio, ShieldCheck } from 'lucide-react'
 import { INITIAL_AUDIT_LOG, createInitialSeedRecords } from './data/mockFixtures'
 import { ClinicianMonitor } from './pages/ClinicianMonitor'
 import { PatientVault } from './pages/PatientVault'
+import { SentinelSocDesk } from './pages/SentinelSocDesk'
 import { ThirdPartyVerifier } from './pages/ThirdPartyVerifier'
 import type {
   AttackMode,
@@ -18,7 +19,7 @@ import type {
 import { buildSimulatedAttack, generateEcgEpoch } from './utils/ecgSimulator'
 import { createMockChallenge } from './utils/sdJwtClient'
 
-type ActiveTab = 'clinician' | 'vault' | 'verifier'
+type ActiveTab = 'clinician' | 'soc' | 'vault' | 'verifier'
 
 function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequested: boolean } {
   const params = new URLSearchParams(window.location.search)
@@ -28,9 +29,11 @@ function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequeste
   const tab: ActiveTab =
     vpParam || pathIsVerify || tabParam === 'verifier'
       ? 'verifier'
-      : tabParam === 'vault'
-        ? 'vault'
-        : 'clinician'
+      : tabParam === 'soc'
+        ? 'soc'
+        : tabParam === 'vault'
+          ? 'vault'
+          : 'clinician'
   return { tab, vpParam, liveRequested: params.get('live') === '1' || Boolean(vpParam) }
 }
 
@@ -97,6 +100,23 @@ export function App() {
     },
     [connectionMode],
   )
+
+  const syncAuditSnapshot = useCallback(async () => {
+    if (connectionMode !== 'LIVE_WS') return
+    try {
+      const auditResp = await fetch('/api/v1/audit')
+      if (auditResp.ok) {
+        const auditJson = (await auditResp.json()) as {
+          entries?: AuditLogEntry[]
+          chain_valid?: boolean
+        }
+        setAuditLog(auditJson.entries ?? [])
+        setAuditChainValid(auditJson.chain_valid ?? true)
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [connectionMode])
 
   const stepDemoEpoch = useCallback(
     (discrepancyTest = false) => {
@@ -419,6 +439,18 @@ export function App() {
           <nav aria-label="AuraGuard Modules" className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setActiveTab('soc')}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'soc'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+              Agentic SOC (GENISYS &apos;27)
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('clinician')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'clinician'
@@ -511,6 +543,20 @@ export function App() {
             onEnsureFhirLoaded={(id) => void ensureFhirLoaded(id)}
             onOpenVault={() => setActiveTab('vault')}
             connectionMode={connectionMode}
+          />
+        )}
+
+        {activeTab === 'soc' && (
+          <SentinelSocDesk
+            connectionMode={connectionMode}
+            activeChallenge={challenge}
+            onEnsureLiveChallenge={refreshLiveChallenge}
+            onSendPresentationToVerifier={(vp, challengeUsed) => {
+              setChallenge(challengeUsed)
+              setVerifierInitialVp(vp)
+              setActiveTab('verifier')
+            }}
+            onSyncAuditLog={() => void syncAuditSnapshot()}
           />
         )}
 

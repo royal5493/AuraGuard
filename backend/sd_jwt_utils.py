@@ -26,7 +26,10 @@ from backend.crypto_utils import (
 
 ISSUER_ID = "auraguard-node-1"
 VCT_URI = "https://auraguard.local/CardiacEligibility"
+SOC_VCT_URI = "https://auraguard.local/SocIncidentAttestation"
 PII_MASKED_CLAIMS = ("patient_name", "abha_id", "raw_waveform_ref", "confidence")
+SOC_MASKED_CLAIMS = ("affected_user", "internal_ip", "host_fqdn", "raw_siem_ref")
+ALL_PROTECTED_MASKED_CLAIMS = PII_MASKED_CLAIMS + SOC_MASKED_CLAIMS
 
 
 def _encode_disclosure(claim_name: str, claim_value: Any) -> tuple[str, str]:
@@ -96,9 +99,49 @@ def create_sd_jwt_presentation(
     )
     return {
         "sd_jwt_compact": f"{sd_prefix}{kb_jwt}",
-        "masked_fields": list(PII_MASKED_CLAIMS),
+        "masked_fields": (
+            list(SOC_MASKED_CLAIMS)
+            if body.get("vct") == SOC_VCT_URI
+            else list(PII_MASKED_CLAIMS)
+        ),
         "disclosed_fields": disclosed_fields,
     }
+
+
+def issue_soc_incident_sd_jwt(
+    *,
+    case_id: str,
+    verdict: str,
+    status: str,
+    window_start_utc: str,
+    window_end_utc: str,
+    host_id: str,
+    user_id: str,
+    src_ip: str,
+    k_service_priv: Ed25519PrivateKey,
+    k_patient_pub: Ed25519PublicKey,
+) -> str:
+    """Issue a cnf-bound RFC 9901 SD-JWT VC proving CERT-In SOC containment with zero internal PII."""
+    statement = f"{verdict} ({status})"
+    claims = [
+        ("statement", statement),
+        ("window_utc", f"{window_start_utc}..{window_end_utc}"),
+        ("affected_user", user_id),
+        ("internal_ip", src_ip),
+        ("host_fqdn", host_id),
+        ("raw_siem_ref", f"soc-vault://{case_id}"),
+    ]
+    encoded = [_encode_disclosure(k, v) for k, v in claims]
+    issuer_payload = {
+        "iss": ISSUER_ID,
+        "vct": SOC_VCT_URI,
+        "_sd_alg": "sha-256",
+        "_sd": [digest for _, digest in encoded],
+        "model_ver": "auraguard-sentinel-v1.0",
+        "cnf": {"jwk": public_key_to_okp_jwk(k_patient_pub)},
+    }
+    issuer_jwt = sign_jws_eddsa({"typ": "dc+sd-jwt"}, issuer_payload, k_service_priv)
+    return "~".join([issuer_jwt, *(disc for disc, _ in encoded), ""])
 
 
 def verify_sd_jwt_vp(
@@ -117,7 +160,7 @@ def verify_sd_jwt_vp(
         if b64u_enc(hashlib.sha256(d.encode("ascii")).digest()) not in sd_set:
             raise ValueError("DISCLOSURE_TAMPERED: Disclosure digest missing from _sd")
         _salt, k, v = json.loads(b64u_dec(d))
-        if k in PII_MASKED_CLAIMS:
+        if k in ALL_PROTECTED_MASKED_CLAIMS:
             raise ValueError("DISCLOSURE_TAMPERED: PII claim cannot be exposed in Zero-PII QR")
         revealed[k] = v
     k_patient_pub = okp_jwk_to_public_key(body["cnf"]["jwk"])
