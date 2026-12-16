@@ -9,7 +9,7 @@ AuraGuard Sentinel combines a **5-agent least-privilege SOC investigation system
 
 ## GENISYS '27 PS-06 Milestones & Deliverables
 
-- **Submission Deck (`.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) *(replace `[Your Institution Name]` on Slide 1 prior to upload before **21 Dec 2026, 1:29 PM IST**)*
+- **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`420,004` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *replace `[Your Institution Name]` on Slide 1 prior to upload before **21 Dec 2026, 1:29 PM IST**)*
 - **Live Stage Playbook:** [`docs/GENISYS27_DEMO_SCRIPT.md`](docs/GENISYS27_DEMO_SCRIPT.md)
 - **Design Specification:** [`docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md`](docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md)
 - **Agentic SOC Engine (`sentinel_soc/`):**

@@ -12,7 +12,7 @@ Pivot and upgrade **Team AuraGuard** (`https://github.com/royal5493/AuraGuard`) 
   - `backend/` & `frontend/`: `/api/v1/soc/*` FastAPI routes, SQLite `soc_investigations` + shared CERT-In SHA-256 `audit_log` + RFC 9901 Zero-PII SOC Escalation QR, and `SentinelSocDesk.tsx` (`Agentic SOC (GENISYS '27)` tab).
   - **Tests & QA:** `npm run build` (`tsc -b && vite build`) clean; `18/18` pytest passing (`test_edge_pipeline.py`, `test_security_backend.py`, `test_sentinel_soc.py`); live desktop (`1440x900`) & mobile (`390x844`) browser verification passed with `0` console errors, `0` page errors, `0` HTTP >= 500 errors.
 - **10-Slide GENISYS '27 Deck & Playbook:**
-  - Created 10-slide Google Slides presentation `1swO8ZMdMhqVW1CzYs5jX3zoHyjFRSg6-_HNuDyRwi-c`, visually audited all 10 PNGs (fixed Slide 2 title/subtitle layout & Slide 4 RBAC card text fit), exported the verified 10-slide `.pptx` (`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`, `341,453` bytes), and created `docs/GENISYS27_DEMO_SCRIPT.md`.
+  - Upgraded and rebuilt all 10 slides into a unified **100% Light Executive Theme** (`1swO8ZMdMhqVW1CzYs5jX3zoHyjFRSg6-_HNuDyRwi-c`), adding 300 DPI `SIR-AlertBench` grouped visual bar chart, KPI hero tiles, full GENISYS '27 rubric (`20/20/20/15/10/10/5%`) & PS-06 checklist coverage, and explicit dataset/library/research attributions; visually inspected all 10 PNGs and exported [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`420,004` bytes, `10` slides).
 
 ## 03 Files involved
 - `sentinel_soc/__init__.py`, `sentinel_soc/models.py`, `sentinel_soc/telemetry_store.py`, `sentinel_soc/tools.py`, `sentinel_soc/agents.py`, `sentinel_soc/benchmark.py`
@@ -22,12 +22,12 @@ Pivot and upgrade **Team AuraGuard** (`https://github.com/royal5493/AuraGuard`) 
 
 ## 04 What changed
 - Added PS-06 `AuraGuard Sentinel` multi-agent SOC package cleanly atop the verified AuraGuard v2.0 cryptographic & audit backbone without breaking any existing endpoints or tests.
-- Built 10-slide GENISYS '27 presentation aligned strictly to the official MNIT E-Summit '27 Round 1 rubric (`Alert-Bench` `arXiv:2612.08243v1`, `AgentSOC` `arXiv:2604.20134v1`, `SIR-Bench` `arXiv:2604.12040v1`).
+- Rebuilt entire presentation into cohesive **100% Light Executive Theme** with `SIR-AlertBench` `300 DPI` chart visual, full `Round_1_problem_Statements.pdf` + `Copy_of_Participants_X_Genisys_event_description-2.pdf` rubric coverage, and clean 1-line footers across all 10 slides (`420,004` bytes).
 
 ## 05 What failed + why
 - Initial `test_sentinel_soc.py` caught `KeyError: 'mfa_verified'` on second IAM event row in `APT-CLOUD-IAM-01` (`Fixed` via defensive `.get()` + explicit scenario lookup check).
 - Slide 2 title wrapped into subtitle and Slide 4 RBAC card overflowed (`Fixed` and visually confirmed on re-exported PNGs).
-- Google Drive `export --format pptx` initially hit a transient per-minute quota `403 RATE_LIMIT_EXCEEDED` after Slide 2/4 batch updates; resolved cleanly after a 65s cooldown with verified `10`-slide export (`341,453` bytes).
+- Google Drive `export --format pptx` initially hit a transient per-minute quota `403 RATE_LIMIT_EXCEEDED` after early edits; light-theme rebuild exported cleanly in one pass (`420,004` bytes, `10` slides verified).
 
 ## 06 Next step
 1. Team member uploads finalized `.pptx` (`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx` after replacing `[Your Institution Name]` on Slide 1 in Google Slides `1swO8ZMdMhqVW1CzYs5jX3zoHyjFRSg6-_HNuDyRwi-c` -> Download `.pptx`) on `https://esummit.ecellmnit.org.in/events/esummit27-genisys` by **20 Dec 2026** (1 day prior to the **21 Dec 2026, 1:29 PM IST** Round 1 cutoff), then close GitHub Issue `#20`.
