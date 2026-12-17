@@ -330,8 +330,43 @@ export function buildMockSocCase(scenarioId: string): SocInvestigationCase {
       isApt || isTampered
         ? ['Recovered eBPF socket / gateway telemetry automatically after empty EDR response.']
         : [],
-    timeline_summary: ['Simulation timeline initialized cleanly.'],
-    receipt: { model_ver: 'auraguard-sentinel-v1.0', verdict: scenarioId },
+    timeline_summary: isFp
+      ? [
+          'T+00:00 SIEM Alert ALT-2026-9102 raised for SYN burst on port-scan subnet from host scan-nessus-01.',
+          'T+00:18 IdentityContextAgent queried CMDB registry & active change window CHG-2026-441.',
+          'T+00:32 Signed binary /opt/nessus/sbin/nessusd verified -> closed safely as DISMISS_FALSE_POSITIVE.',
+        ]
+      : isTampered
+        ? [
+            'T+00:00 Wearable telemetry batch arrived at Tier-2 Ed25519 ingest gate from iot-gw-icu-07.',
+            'T+00:09 Cryptographic verification failed (MERKLE_MISMATCH / unsigned batch downgrade attempt).',
+            'T+00:14 Quarantine escalation queued for human operator sign-off before downstream AI alert.',
+          ]
+        : isApt
+          ? [
+              'T+00:00 SIEM detected anomalous off-hour authentication for svc-payroll on srv-fin-04.',
+              'T+02:14 Primary EDR query_edr_processes returned 0 rows -> Alert-Bench guard blocked dismissal.',
+              'T+04:10 Compensating RE-PLAN via query_edr_network_sockets + Cloud S3 audit uncovered python3 -> 185.220.101.44 (OTX C2) & 48.2 MB exfil.',
+              'T+07:55 Opened INC-9041 and paused DISABLE_IAM_USER + ISOLATE_HOST in mandatory HITL queue.',
+            ]
+          : [
+              'T+00:00 Cloud KMS bulk Decrypt storm detected under dormant admin role.',
+              'T+01:40 IdentityContextAgent confirmed MFA absent and outside approved maintenance ticket.',
+              'T+03:05 Queued DISABLE_IAM_USER & ISOLATE_HOST behind mandatory HITL gate.',
+            ],
+    receipt: {
+      receipt_id: `rcpt-${caseId}`,
+      verdict: isFp
+        ? 'DISMISS_FALSE_POSITIVE'
+        : isTampered
+          ? 'ESCALATE_TAMPERED_TELEMETRY'
+          : 'ESCALATE_CRITICAL',
+      model_ver: 'auraguard-sentinel-v1.0',
+      signer_alg: 'EdDSA',
+      sbom_sha256: '4a7f2b1c9e8d3f6a1c4b7e2f9081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3',
+      evidence_hash: 'e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e',
+      receipt_hash: '9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091b4c2',
+    },
     audit_entry_ids: [1],
     created_at_utc: now,
     updated_at_utc: now,

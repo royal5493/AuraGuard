@@ -37,9 +37,20 @@ function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequeste
   return { tab, vpParam, liveRequested: params.get('live') === '1' || Boolean(vpParam) }
 }
 
+const TAB_TITLES: Record<ActiveTab, string> = {
+  soc: "Agentic SOC (GENISYS '27) — AuraGuard Sentinel",
+  clinician: 'Clinician Monitor — AuraGuard Sentinel',
+  vault: 'Patient Vault — AuraGuard Sentinel',
+  verifier: 'Zero-PII Verifier — AuraGuard Sentinel',
+}
+
 export function App() {
   const initialRoute = getInitialRouteState()
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab)
+
+  useEffect(() => {
+    document.title = TAB_TITLES[activeTab]
+  }, [activeTab])
   const [records, setRecords] = useState<VerifiedEpochRecord[]>(() =>
     initialRoute.liveRequested ? [] : createInitialSeedRecords(),
   )
@@ -428,17 +439,24 @@ export function App() {
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white">
-                AuraGuard <span className="font-mono text-xs text-teal-300">v2.0</span>
+                AuraGuard Sentinel{' '}
+                <span className="font-mono text-xs text-teal-300">v2.1 · PS-06</span>
               </h1>
               <p className="text-[11px] text-slate-400">
-                Verifiable Medical Telemetry · HL7 AI Provenance · RFC 9901 SD-JWT
+                Agentic SOC · Verifiable Telemetry · HL7 Provenance · RFC 9901 SD-JWT
               </p>
             </div>
           </div>
 
-          <nav aria-label="AuraGuard Modules" className="flex flex-wrap items-center gap-1.5">
+          <nav
+            role="tablist"
+            aria-label="AuraGuard Modules"
+            className="flex flex-wrap items-center gap-1.5"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'soc'}
               onClick={() => setActiveTab('soc')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'soc'
@@ -451,6 +469,8 @@ export function App() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'clinician'}
               onClick={() => setActiveTab('clinician')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'clinician'
@@ -463,6 +483,8 @@ export function App() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'vault'}
               onClick={() => setActiveTab('vault')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'vault'
@@ -475,6 +497,8 @@ export function App() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === 'verifier'}
               onClick={() => setActiveTab('verifier')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === 'verifier'

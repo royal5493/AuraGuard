@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -68,6 +68,18 @@ export function PatientVault({
     data: PresentationResponse
     challengeUsed: ChallengeResponse
   } | null>(null)
+
+  useEffect(() => {
+    if (!presentationModal && !breakGlassTarget) return
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (presentationModal) setPresentationModal(null)
+        else if (breakGlassTarget) setBreakGlassTarget(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [presentationModal, breakGlassTarget])
 
   async function handleGenerateQr(rec: VerifiedEpochRecord) {
     setVaultError(null)

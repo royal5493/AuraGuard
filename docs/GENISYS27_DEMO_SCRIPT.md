@@ -8,7 +8,7 @@
 
 ## Pre-Submission Checklist (Due 20 Dec 2026 — Ahead of 21 Dec 1:29 PM IST Cutoff)
 
-1. Open the editable Google Slides deck (or local [`AuraGuard_Sentinel_GENISYS27_Round1.pptx`](AuraGuard_Sentinel_GENISYS27_Round1.pptx)) and **replace `[Your Institution Name]` on Slide 1** with your exact College / University name.
+1. Verify Slide 1 team/repo details in Google Slides (or [`AuraGuard_Sentinel_GENISYS27_Round1.pptx`](AuraGuard_Sentinel_GENISYS27_Round1.pptx)) — optionally append your College / University name alongside `MNIT Jaipur E-Summit '27 Round 1` on Slide 1 per organizer guidelines.
 2. Confirm slide count is strictly **10 slides** (Round 1 rule: `7–10 slides`, `.ppt` / `.pptx`).
 3. Upload the `.pptx` through the official portal (`https://esummit.ecellmnit.org.in/events/esummit27-genisys`) by **20 Dec 2026** (1 full day ahead of the **21 Dec 2026, 1:29 PM IST** deadline).
 

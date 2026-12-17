@@ -9,14 +9,14 @@ AuraGuard Sentinel combines a **5-agent least-privilege SOC investigation system
 
 ## GENISYS '27 PS-06 Milestones & Deliverables
 
-- **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`420,004` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *replace `[Your Institution Name]` on Slide 1 prior to upload before **21 Dec 2026, 1:29 PM IST**)*
+- **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`458,049` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *synced with Google Slides prior to portal upload before **21 Dec 2026, 1:29 PM IST**)*
 - **Live Stage Playbook:** [`docs/GENISYS27_DEMO_SCRIPT.md`](docs/GENISYS27_DEMO_SCRIPT.md)
 - **Design Specification:** [`docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md`](docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md)
 - **Agentic SOC Engine (`sentinel_soc/`):**
   - `SentinelOrchestrator` + 5 specialised least-privilege agents (`TriageAgent`, `LogCorrelationAgent`, `IdentityContextAgent`, `ThreatIntelAgent`, `ResponseGovernorAgent`) + optional Gemini 2.5 Flash reasoning enrichment with deterministic offline fallback.
   - **Alert-Bench Empty-Query Guard (`arXiv:2612.08243v1`):** Empty EDR responses force a compensating **`RE-PLAN`** instead of false dismissal.
   - **Mandatory HITL & RBAC Broker (`sentinel_soc/tools.py`):** Blocks unauthorized scope escalation (`CAPABILITY_DENIED`) and disruptive containment (`ISOLATE_HOST`, `DISABLE_IAM_USER`) without human approval, followed by post-action `verify_containment_state()`.
-  - **UI Workspace (`frontend/src/pages/SentinelSocDesk.tsx`):** Accessible via the **`Agentic SOC (GENISYS '27)`** tab (`/?live=1&tab=soc`).
+  - **UI Workspace (`frontend/src/pages/SentinelSocDesk.tsx`):** Accessible via the **`Agentic SOC (GENISYS '27)`** tab (`/?live=1&tab=soc`), featuring scoped 5-agent roster, orchestrator plan DAG, reconstructed attack timeline, copyable `SHA-256` evidence ledger, `Ed25519` receipt JSON inspector/exporter, interactive `Recharts` benchmark comparison, and Zero-PII QR escalation.
 
 ---
 

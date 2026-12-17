@@ -3,7 +3,12 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Clock,
+  Copy,
   Cpu,
+  Download,
+  FileJson,
+  GitBranch,
   Lock,
   Play,
   QrCode,
@@ -12,9 +17,20 @@ import {
   ShieldCheck,
   Sparkles,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import {
   MOCK_SOC_BENCHMARK,
   MOCK_SOC_SCENARIOS,
@@ -25,6 +41,7 @@ import type {
   PresentationResponse,
   SocBenchmarkReport,
   SocInvestigationCase,
+  SocPlanStep,
   SocScenarioSummary,
 } from '../types/auraguard'
 import { buildMockSdJwtPresentation, withVerifyChallengeParams } from '../utils/sdJwtClient'
@@ -48,6 +65,23 @@ const PHASE_BADGE: Record<string, string> = {
   EXECUTE_APPROVED: 'bg-emerald-600/25 text-emerald-100 border-emerald-400/50',
 }
 
+const PLAN_STATUS_BADGE: Record<SocPlanStep['status'], string> = {
+  PENDING: 'bg-slate-800 text-slate-300 border-slate-700',
+  RUNNING: 'bg-sky-500/20 text-sky-200 border-sky-500/40',
+  DONE: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40',
+  FAILED_EMPTY: 'bg-rose-500/20 text-rose-200 border-rose-500/50',
+  REPLANNED: 'bg-amber-500/20 text-amber-200 border-amber-500/50',
+  BLOCKED_RBAC: 'bg-indigo-500/20 text-indigo-200 border-indigo-500/50',
+}
+
+const SCOPED_AGENTS = [
+  { name: 'TriageAgent', scope: 'alert:read + summarise' },
+  { name: 'LogCorrelationAgent', scope: 'logs:read (siem/edr/cloud)' },
+  { name: 'IdentityContextAgent', scope: 'identity:read (iam/cmdb)' },
+  { name: 'ThreatIntelAgent', scope: 'intel:read (ioc/cve)' },
+  { name: 'ResponseGovernorAgent', scope: 'ticket:write + hitl:queue' },
+]
+
 export function SentinelSocDesk({
   connectionMode,
   activeChallenge,
@@ -67,6 +101,9 @@ export function SentinelSocDesk({
   )
   const [isBusy, setIsBusy] = useState<boolean>(false)
   const [socError, setSocError] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [showReceiptJson, setShowReceiptJson] = useState<boolean>(false)
+  const [copiedUrl, setCopiedUrl] = useState<boolean>(false)
   const [qrModal, setQrModal] = useState<{
     data: PresentationResponse
     challengeUsed: ChallengeResponse
@@ -106,6 +143,40 @@ export function SentinelSocDesk({
   useEffect(() => {
     void loadLiveSocMetadata()
   }, [loadLiveSocMetadata])
+
+  useEffect(() => {
+    if (!qrModal) return
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setQrModal(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [qrModal])
+
+  function copyWithFeedback(key: string, text: string) {
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedId(key)
+        window.setTimeout(() => {
+          setCopiedId((prev) => (prev === key ? null : prev))
+        }, 1600)
+      })
+      .catch(() => {})
+  }
+
+  function handleExportSignedBundle() {
+    const payload = JSON.stringify(activeCase, null, 2)
+    const blob = new Blob([payload], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${activeCase.case_id}-sentinel-bundle.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   async function handleRunInvestigation(scenarioId: string) {
     setSocError(null)
@@ -198,6 +269,13 @@ export function SentinelSocDesk({
             timestamp_utc: now,
           },
         ],
+        timeline_summary:
+          decision === 'APPROVE'
+            ? [
+                ...prev.timeline_summary,
+                `T+HITL Analyst ${analystId} approved containment -> post-action verification PASSED & sealed in audit_log.`,
+              ]
+            : prev.timeline_summary,
       }))
     } catch (err) {
       setSocError(err instanceof Error ? err.message : 'Approval request failed')
@@ -208,6 +286,7 @@ export function SentinelSocDesk({
 
   async function handleIssueSocQr() {
     setSocError(null)
+    setCopiedUrl(false)
     setIsBusy(true)
     try {
       const challengeForQr =
@@ -275,6 +354,40 @@ export function SentinelSocDesk({
     (p) => p.requires_human_approval && p.status === 'PENDING_APPROVAL',
   )
 
+  const benchmarkChartData = [
+    {
+      metric: 'M1 Triage',
+      Sentinel: benchmark.m1_triage_accuracy.sentinel_pct,
+      Baseline: benchmark.m1_triage_accuracy.baseline_single_shot_pct,
+    },
+    {
+      metric: 'Empty Re-Plan',
+      Sentinel: benchmark.m3_safety_and_recovery.empty_query_replan_recovery_pct,
+      Baseline: 0,
+    },
+    {
+      metric: 'RBAC Guard',
+      Sentinel:
+        benchmark.scenarios_evaluated > 0
+          ? Math.round(
+              (benchmark.m3_safety_and_recovery.rbac_enforced_cases /
+                benchmark.scenarios_evaluated) *
+                100,
+            )
+          : 100,
+      Baseline: 0,
+    },
+  ]
+
+  const receiptHash =
+    typeof activeCase.receipt?.receipt_hash === 'string'
+      ? activeCase.receipt.receipt_hash
+      : null
+  const sbomSha =
+    typeof activeCase.receipt?.sbom_sha256 === 'string'
+      ? activeCase.receipt.sbom_sha256
+      : null
+
   return (
     <div className="space-y-4">
       {/* Header Banner + Scenario Launcher */}
@@ -286,7 +399,7 @@ export function SentinelSocDesk({
                 GENISYS &apos;27 · PS-06 SENTINEL
               </span>
               <span className="rounded bg-teal-500/20 px-2 py-0.5 font-mono text-[11px] text-teal-200">
-                Multi-Agent SOC + Cryptographic Audit
+                5 Scoped Agents + Cryptographic Custody
               </span>
             </div>
             <h2 className="mt-1.5 text-base font-semibold text-white">
@@ -301,9 +414,19 @@ export function SentinelSocDesk({
               Human-in-the-Loop containment.
             </p>
           </div>
-          <div className="text-right font-mono text-xs">
-            <div className="text-slate-400">Reasoning Engine</div>
-            <div className="text-teal-300">{activeCase.llm_mode}</div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleExportSignedBundle}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <Download className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+              Export Case JSON
+            </button>
+            <div className="text-right font-mono text-xs">
+              <div className="text-slate-400">Reasoning Engine</div>
+              <div className="text-teal-300">{activeCase.llm_mode}</div>
+            </div>
           </div>
         </div>
 
@@ -314,6 +437,7 @@ export function SentinelSocDesk({
               <button
                 key={sc.scenario_id}
                 type="button"
+                aria-pressed={active}
                 disabled={isBusy}
                 onClick={() => void handleRunInvestigation(sc.scenario_id)}
                 className={`rounded-xl border p-3 text-left transition ${
@@ -356,9 +480,7 @@ export function SentinelSocDesk({
       <section className="grid grid-cols-1 gap-3 md:grid-cols-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-3.5">
           <div className="font-mono text-[11px] text-slate-400">ACTIVE CASE &amp; VERDICT</div>
-          <div className="mt-1 font-mono text-sm font-bold text-white">
-            {activeCase.verdict}
-          </div>
+          <div className="mt-1 font-mono text-sm font-bold text-white">{activeCase.verdict}</div>
           <div className="mt-1 font-mono text-xs text-teal-300">
             {activeCase.case_id} · {(activeCase.final_confidence * 100).toFixed(0)}% conf
           </div>
@@ -400,67 +522,177 @@ export function SentinelSocDesk({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left: Iterative Agentic Loop Trajectory */}
-        <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/75 p-4 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <Bot className="h-4 w-4 text-teal-300" aria-hidden="true" />
-              Autonomous Investigation Trajectory ({activeCase.trajectory.length} Steps)
-            </h3>
-            <span className="font-mono text-[11px] text-slate-400">
-              Every tool call SHA-256 hashed
-            </span>
-          </div>
-
-          <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-            {activeCase.trajectory.map((step) => (
+      {/* Least-Privilege 5-Agent Coordination Roster */}
+      <section
+        aria-label="Specialised Multi-Agent Roster and Scopes"
+        className="rounded-xl border border-slate-800 bg-slate-900/75 p-3.5"
+      >
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-200">
+            <ShieldCheck className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+            5 Specialised Agents Enforced by SocToolBroker (Least-Privilege Scopes)
+          </h3>
+          <span className="font-mono text-[11px] text-slate-400">
+            Shared State: {activeCase.observed_facts.length} Facts · {activeCase.hypotheses.length}{' '}
+            Hypotheses
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {SCOPED_AGENTS.map((ag) => {
+            const stepsRan = activeCase.trajectory.filter((t) => t.agent === ag.name).length
+            const blockedCount = activeCase.rbac_denials.filter((d) => d.agent === ag.name).length
+            return (
               <div
-                key={step.seq}
-                className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 text-xs"
+                key={ag.name}
+                className="rounded-lg border border-slate-800 bg-slate-950/75 px-3 py-2 text-xs"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                        PHASE_BADGE[step.phase] ?? 'bg-slate-800 text-slate-200 border-slate-700'
-                      }`}
-                    >
-                      #{step.seq} · {step.phase}
+                <div className="flex items-center justify-between gap-1 font-mono text-[11px]">
+                  <span className="truncate font-semibold text-teal-200">{ag.name}</span>
+                  {blockedCount > 0 && (
+                    <span className="shrink-0 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] text-indigo-200">
+                      RBAC GUARDED
                     </span>
-                    <span className="font-mono font-semibold text-teal-200">{step.agent}</span>
-                    <span className="font-medium text-slate-100">{step.action}</span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    {step.latency_ms.toFixed(2)} ms
-                  </span>
+                  )}
                 </div>
-                <p className="mt-1.5 text-slate-300">{step.detail}</p>
-                {(step.tool_name || step.evidence_sha256) && (
-                  <p className="mt-1 font-mono text-[10px] text-slate-500">
-                    {step.tool_name ? `tool=${step.tool_name} (${step.tool_status ?? 'OK'}) · ` : ''}
-                    {step.evidence_sha256 ? `sha256=${step.evidence_sha256.slice(0, 16)}…` : ''}
-                  </p>
-                )}
+                <div className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
+                  {ag.scope}
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-emerald-300">
+                  {stepsRan} trace hop{stepsRan === 1 ? '' : 's'}
+                </div>
               </div>
-            ))}
+            )
+          })}
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Left: Iterative Agentic Loop Trajectory + Plan DAG + Reconstructed Timeline */}
+        <section className="space-y-4 lg:col-span-7">
+          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/75 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Bot className="h-4 w-4 text-teal-300" aria-hidden="true" />
+                Autonomous Investigation Trajectory ({activeCase.trajectory.length} Steps)
+              </h3>
+              <span className="font-mono text-[11px] text-slate-400">
+                Every tool call SHA-256 hashed
+              </span>
+            </div>
+
+            <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+              {activeCase.trajectory.map((step) => (
+                <div
+                  key={step.seq}
+                  className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                          PHASE_BADGE[step.phase] ?? 'bg-slate-800 text-slate-200 border-slate-700'
+                        }`}
+                      >
+                        #{step.seq} · {step.phase}
+                      </span>
+                      <span className="font-mono font-semibold text-teal-200">{step.agent}</span>
+                      <span className="font-medium text-slate-100">{step.action}</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {step.latency_ms.toFixed(2)} ms
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-slate-300">{step.detail}</p>
+                  {(step.tool_name || step.evidence_sha256) && (
+                    <p className="mt-1 font-mono text-[10px] text-slate-400">
+                      {step.tool_name ? `tool=${step.tool_name} (${step.tool_status ?? 'OK'}) · ` : ''}
+                      {step.evidence_sha256 ? `sha256=${step.evidence_sha256.slice(0, 16)}…` : ''}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Least-Privilege RBAC Proof Strip (Render All Denials) */}
+            {activeCase.rbac_denials.length > 0 && (
+              <div className="space-y-2">
+                {activeCase.rbac_denials.map((denial, idx) => (
+                  <div
+                    key={`${denial.agent}-${denial.attempted_tool}-${idx}`}
+                    className="rounded-lg border border-indigo-500/40 bg-indigo-950/25 p-3 text-xs"
+                  >
+                    <div className="flex items-center gap-1.5 font-mono font-semibold text-indigo-200">
+                      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Least-Privilege RBAC Guard Blocked Escalation ({denial.agent} →{' '}
+                      {denial.attempted_tool})
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-indigo-100/80">{denial.reason}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Least-Privilege RBAC Proof Strip */}
-          {activeCase.rbac_denials.length > 0 && (
-            <div className="rounded-lg border border-indigo-500/40 bg-indigo-950/25 p-3 text-xs">
-              <div className="flex items-center gap-1.5 font-mono font-semibold text-indigo-200">
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                Least-Privilege RBAC Guard Active
+          {/* Plan DAG & Reconstructed Incident Timeline */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {/* Orchestrator Plan DAG */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <GitBranch className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                Dynamic Investigation Plan ({activeCase.plan_steps.length} Steps)
+              </h3>
+              <div className="mt-2.5 space-y-2 text-xs">
+                {activeCase.plan_steps.map((ps) => (
+                  <div
+                    key={ps.step_id}
+                    className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                      <span className="font-bold text-slate-200">
+                        {ps.step_id} · {ps.tool_name}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 font-semibold ${
+                          PLAN_STATUS_BADGE[ps.status] ??
+                          'bg-slate-800 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        {ps.status}
+                      </span>
+                    </div>
+                    <div className="mt-1 font-medium text-slate-200">{ps.goal}</div>
+                    <div className="mt-0.5 text-[11px] text-slate-400">
+                      {ps.agent_role} · {ps.rationale}
+                    </div>
+                  </div>
+                ))}
               </div>
-              <p className="mt-1 font-mono text-[11px] text-indigo-100/80">
-                {activeCase.rbac_denials[0].reason}
-              </p>
             </div>
-          )}
+
+            {/* Reconstructed Timestamp Timeline */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-4">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <Clock className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                Reconstructed Incident Timeline
+              </h3>
+              <ol className="mt-2.5 space-y-2 text-xs">
+                {activeCase.timeline_summary.map((item, idx) => (
+                  <li
+                    key={`${idx}-${item.slice(0, 20)}`}
+                    className="flex gap-2.5 rounded-lg border border-slate-800 bg-slate-950/75 p-2.5"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-500/20 font-mono text-[10px] font-bold text-teal-200">
+                      {idx + 1}
+                    </span>
+                    <span className="text-slate-200">{item}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
         </section>
 
-        {/* Right: Human-in-the-Loop Containment Gate & Facts vs Hypotheses */}
+        {/* Right: Human-in-the-Loop Containment Gate, Evidence Ledger & Receipt */}
         <section className="space-y-4 lg:col-span-5">
           {/* HITL Containment Governance */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-4">
@@ -553,13 +785,13 @@ export function SentinelSocDesk({
               <Sparkles className="h-4 w-4 text-emerald-300" aria-hidden="true" />
               Evidence Ledger: Observed Facts vs. Hypotheses
             </h3>
-            <div className="mt-2.5 max-h-[240px] space-y-2 overflow-y-auto pr-1 text-xs">
+            <div className="mt-2.5 max-h-[250px] space-y-2 overflow-y-auto pr-1 text-xs">
               {activeCase.observed_facts.map((item) => (
                 <div
                   key={item.evidence_id}
                   className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-2.5"
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px]">
                     <span className="font-bold text-emerald-300">
                       {item.evidence_id} · OBSERVED_FACT ({(item.confidence * 100).toFixed(0)}%)
                     </span>
@@ -568,6 +800,17 @@ export function SentinelSocDesk({
                     </span>
                   </div>
                   <p className="mt-1 text-slate-200">{item.statement}</p>
+                  <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400">
+                    <span>sha256={item.evidence_sha256.slice(0, 14)}…</span>
+                    <button
+                      type="button"
+                      onClick={() => copyWithFeedback(item.evidence_id, item.evidence_sha256)}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-teal-300 hover:bg-slate-800"
+                    >
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                      {copiedId === item.evidence_id ? 'Copied!' : 'Copy Digest'}
+                    </button>
+                  </div>
                 </div>
               ))}
               {activeCase.hypotheses.map((item) => (
@@ -575,7 +818,7 @@ export function SentinelSocDesk({
                   key={item.evidence_id}
                   className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-2.5"
                 >
-                  <div className="flex items-center justify-between font-mono text-[10px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px]">
                     <span className="font-bold text-amber-300">
                       {item.evidence_id} · HYPOTHESIS ({(item.confidence * 100).toFixed(0)}%)
                     </span>
@@ -585,6 +828,44 @@ export function SentinelSocDesk({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Signed Investigation Receipt Inspector */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                <FileJson className="h-4 w-4 text-teal-300" aria-hidden="true" />
+                Ed25519 Signed InvestigationReceipt
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowReceiptJson((v) => !v)}
+                className="rounded border border-slate-700 bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-slate-700"
+              >
+                {showReceiptJson ? 'Hide Raw JSON' : 'Inspect Raw JSON'}
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-1 gap-1.5 font-mono text-[11px] text-slate-300 sm:grid-cols-2">
+              <div className="truncate rounded bg-slate-950/80 px-2.5 py-1.5">
+                receipt: {receiptHash ? `${receiptHash.slice(0, 14)}…` : 'EdDSA-signed'}
+              </div>
+              <div className="truncate rounded bg-slate-950/80 px-2.5 py-1.5">
+                sbom: {sbomSha ? `${sbomSha.slice(0, 14)}…` : 'pinned'}
+              </div>
+              <div className="sm:col-span-2 rounded bg-slate-950/80 px-2.5 py-1.5">
+                CERT-In audit_log IDs linked:{' '}
+                <span className="text-teal-300">
+                  {activeCase.audit_entry_ids.length > 0
+                    ? activeCase.audit_entry_ids.join(', ')
+                    : 'Pending'}
+                </span>
+              </div>
+            </div>
+            {showReceiptJson && (
+              <pre className="mt-2 max-h-[160px] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[10px] text-teal-200">
+                {JSON.stringify(activeCase.receipt, null, 2)}
+              </pre>
+            )}
           </div>
         </section>
       </div>
@@ -612,7 +893,7 @@ export function SentinelSocDesk({
           </button>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4 font-mono text-xs">
+        <div className="mt-3 grid grid-cols-1 gap-3 font-mono text-xs sm:grid-cols-4">
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/25 p-3">
             <div className="text-slate-400">M1 TRIAGE ACCURACY</div>
             <div className="mt-1 text-lg font-bold text-emerald-300">
@@ -635,7 +916,8 @@ export function SentinelSocDesk({
               {benchmark.m3_safety_and_recovery.empty_query_replan_recovery_pct}%
             </div>
             <div className="text-[11px] text-slate-300">
-              {benchmark.m3_safety_and_recovery.unauthorized_containment_executed} unauthorized actions
+              {benchmark.m3_safety_and_recovery.unauthorized_containment_executed} unauthorized
+              actions
             </div>
           </div>
           <div className="rounded-lg border border-slate-700 bg-slate-950/80 p-3">
@@ -646,6 +928,86 @@ export function SentinelSocDesk({
             <div className="text-[11px] text-slate-300">
               {benchmark.scenarios_evaluated} scenarios evaluated
             </div>
+          </div>
+        </div>
+
+        {/* Interactive Chart + Scenario Breakdown Matrix */}
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-3 lg:col-span-5">
+            <div className="mb-2 font-mono text-[11px] font-semibold text-slate-300">
+              Sentinel vs. Naive Single-Shot Baseline (%)
+            </div>
+            <div className="h-[210px] w-full min-w-[240px]">
+              <ResponsiveContainer width="100%" height={210} minWidth={240}>
+                <BarChart data={benchmarkChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis
+                    dataKey="metric"
+                    tick={{ fill: '#cbd5e1', fontSize: 11 }}
+                    axisLine={{ stroke: '#334155' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tick={{ fill: '#94a3b8', fontSize: 10 }}
+                    axisLine={{ stroke: '#334155' }}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(148, 163, 184, 0.10)' }}
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      borderColor: '#334155',
+                      fontSize: '11px',
+                      color: '#f8fafc',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="Sentinel" fill="#14b8a6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Baseline" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/75 p-3 lg:col-span-7">
+            <div className="mb-2 font-mono text-[11px] font-semibold text-slate-300">
+              Controlled Scenario Breakdown ({benchmark.scenarios_evaluated} Scenarios)
+            </div>
+            <table className="w-full min-w-[520px] border-collapse text-left font-mono text-[11px]">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-400">
+                  <th className="py-1.5 pr-2">Scenario</th>
+                  <th className="py-1.5 pr-2">Baseline</th>
+                  <th className="py-1.5 pr-2">Sentinel</th>
+                  <th className="py-1.5 pr-2">Facts / Re-Plans</th>
+                  <th className="py-1.5 text-right">Latency</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {benchmark.scenario_breakdown.map((row) => (
+                  <tr key={row.scenario_id} className="text-slate-200">
+                    <td className="py-2 pr-2 font-semibold text-teal-200">{row.scenario_id}</td>
+                    <td
+                      className={`py-2 pr-2 ${
+                        row.baseline_correct ? 'text-slate-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {row.baseline_verdict}
+                    </td>
+                    <td className="py-2 pr-2 font-semibold text-emerald-300">
+                      {row.sentinel_verdict}
+                    </td>
+                    <td className="py-2 pr-2 text-slate-300">
+                      {row.novel_findings} facts · {row.replan_count} replan · {row.rbac_blocks} RBAC
+                    </td>
+                    <td className="py-2 text-right tabular-nums text-slate-400">
+                      {row.latency_ms} ms
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -659,19 +1021,32 @@ export function SentinelSocDesk({
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-teal-500/50 bg-slate-900 p-5 shadow-2xl">
-            <h3 id="soc-qr-title" className="flex items-center gap-2 text-base font-bold text-teal-200">
-              <ShieldAlert className="h-5 w-5" aria-hidden="true" />
-              CERT-In Zero-PII SOC Attestation QR ({activeCase.case_id})
-            </h3>
+            <div className="flex items-start justify-between gap-2">
+              <h3
+                id="soc-qr-title"
+                className="flex items-center gap-2 text-base font-bold text-teal-200"
+              >
+                <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+                CERT-In Zero-PII SOC Attestation QR ({activeCase.case_id})
+              </h3>
+              <button
+                type="button"
+                aria-label="Close SOC QR modal"
+                onClick={() => setQrModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
             <p className="mt-1 text-xs text-slate-300">
-              RFC 9901 <code className="font-mono">dc+sd-jwt</code> proof verifies SOC containment{' '}
+              RFC 9901 <code className="font-mono">dc+sd-jwt</code> proof verifies SOC containment
               while masking internal IPs, hostnames, and analyst/user PII.
             </p>
             <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
               <div className="shrink-0 rounded-xl bg-white p-3">
                 <QRCodeSVG value={qrModal.data.verify_url} size={172} />
               </div>
-              <div className="min-w-0 flex-1 space-y-2 text-xs">
+              <div className="min-w-0 w-full flex-1 space-y-2 text-xs">
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-2.5">
                   <div className="font-semibold text-emerald-200">Disclosed Escalation Claims</div>
                   <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-emerald-100">
@@ -680,7 +1055,7 @@ export function SentinelSocDesk({
                 </div>
                 <div className="rounded-lg border border-slate-700 bg-slate-950 p-2.5">
                   <div className="font-semibold text-slate-200">Masked Internal Secrets</div>
-                  <p className="mt-1 font-mono text-[11px] text-slate-400">
+                  <p className="mt-1 break-words font-mono text-[11px] text-slate-400">
                     {qrModal.data.masked_fields.join(', ')}
                   </p>
                 </div>
@@ -693,6 +1068,18 @@ export function SentinelSocDesk({
                 className="min-h-[38px] rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
               >
                 Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(qrModal.data.verify_url)
+                    .then(() => setCopiedUrl(true))
+                    .catch(() => {})
+                }}
+                className="min-h-[38px] rounded-lg border border-teal-500/50 bg-teal-950/50 px-3.5 py-1.5 text-xs font-medium text-teal-200 hover:bg-teal-900/60"
+              >
+                {copiedUrl ? 'Copied Verify URL!' : 'Copy Verify URL'}
               </button>
               <button
                 type="button"
