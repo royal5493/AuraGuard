@@ -138,8 +138,11 @@ class InvestigationCase(BaseModel):
     hypotheses: list[EvidenceItem]
     proposals: list[ResponseActionProposal]
     rbac_denials: list[dict[str, Any]] = Field(default_factory=list)
+    prompt_injection_flags: list[str] = Field(default_factory=list)
     missing_evidence_resolved: list[str] = Field(default_factory=list)
     timeline_summary: list[str] = Field(default_factory=list)
+    tool_digests: list[str] = Field(default_factory=list)
+    tool_merkle_root: str | None = None
     receipt: dict[str, Any] = Field(default_factory=dict)
     audit_entry_ids: list[int] = Field(default_factory=list)
     sd_jwt_vc: str | None = None

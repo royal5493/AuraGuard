@@ -23,6 +23,7 @@ import os
 import secrets
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -63,6 +64,7 @@ from sentinel_soc.agents import SentinelOrchestrator
 from sentinel_soc.benchmark import run_sir_alert_benchmark
 from sentinel_soc.models import InvestigationCase
 from sentinel_soc.telemetry_store import AUTHORIZED_SOURCES, SocTelemetryStore
+from sentinel_soc.tools import CaseDecisionConflictError
 
 FRESHNESS_WINDOW_SEC = 30.0
 BREAK_GLASS_TTL_SEC = 900
@@ -97,6 +99,7 @@ class VerifyRequest(BaseModel):
 class SocInvestigateRequest(BaseModel):
     scenario_id: str = Field(default="APT-CLOUD-IAM-01", min_length=1)
     test_rbac_guard: bool = True
+    untrusted_log_note: str | None = Field(default=None, max_length=500)
 
 
 class SocApprovalRequest(BaseModel):
@@ -259,10 +262,19 @@ def create_app(
     # Recent /debug/ml-only observations keyed by (session_id, seq) and merkle root for A/B correlation
     recent_naive_evals: dict[str, dict[str, Any]] = {}
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        store.ensure_open()
+        try:
+            yield
+        finally:
+            store.close()
+
     app = FastAPI(
         title="AuraGuard v2.0 Security Backend",
         version="2.0.0",
         description="Tamper-evident medical telemetry gate, signed AI receipts, AES-256-GCM vault & RFC 9901 SD-JWT VC.",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -271,6 +283,14 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        return response
 
     app.state.store = store
     app.state.engine = engine
@@ -955,13 +975,18 @@ def create_app(
                 status_code=404,
                 content={"error": "NOT_FOUND", "detail": f"Unknown SOC scenario: {req.scenario_id}"},
             )
-        case = soc_orchestrator.investigate(req.scenario_id, test_rbac_guard=req.test_rbac_guard)
+        case = soc_orchestrator.investigate(
+            req.scenario_id,
+            test_rbac_guard=req.test_rbac_guard,
+            untrusted_log_note=req.untrusted_log_note,
+        )
 
+        inj_tag = f" inj={len(case.prompt_injection_flags)}" if case.prompt_injection_flags else ""
         audit_row = store.append_audit_entry(
             record_id=case.case_id,
             actor_role="SENTINEL_ORCHESTRATOR",
             action="SOC_INVESTIGATE",
-            reason_code=f"{case.verdict} (replan={case.replan_count})",
+            reason_code=f"{case.verdict} (replan={case.replan_count}{inj_tag})",
             ttl_sec=0,
         )
         case.audit_entry_ids.append(audit_row["id"])
@@ -972,27 +997,41 @@ def create_app(
 
     @app.post("/api/v1/soc/investigations/{case_id}/approve")
     async def approve_soc_containment(case_id: str, req: SocApprovalRequest) -> JSONResponse:
-        existing = store.get_soc_investigation(case_id)
-        if existing is None:
+        claim_status, existing = store.claim_soc_investigation_for_decision(case_id)
+        if claim_status == "NOT_FOUND" or existing is None:
             return JSONResponse(status_code=404, content={"error": "NOT_FOUND", "detail": f"Case {case_id} not found"})
+        if claim_status == "CONFLICT":
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "error": "CASE_ALREADY_FINALIZED",
+                    "detail": f"Case '{case_id}' is already finalized ({existing.get('status')}) with no pending approvals.",
+                },
+            )
         case_obj = InvestigationCase.model_validate(existing)
-        updated = soc_orchestrator.apply_human_decision(
-            case=case_obj,
-            decision=req.decision,
-            analyst_id=req.analyst_id,
-            rationale=req.rationale,
-        )
-        audit_row = store.append_audit_entry(
-            record_id=case_id,
-            actor_role=f"HUMAN_ANALYST:{req.analyst_id}",
-            action="HITL_CONTAINMENT_APPROVED" if req.decision == "APPROVE" else "HITL_CONTAINMENT_REJECTED",
-            reason_code=req.rationale[:80],
-            ttl_sec=0,
-        )
-        updated.audit_entry_ids.append(audit_row["id"])
-        _, chain_valid = store.list_audit_entries()
-        case_dict = updated.model_dump()
-        store.save_soc_investigation(case_dict)
+        try:
+            updated = soc_orchestrator.apply_human_decision(
+                case=case_obj,
+                decision=req.decision,
+                analyst_id=req.analyst_id,
+                rationale=req.rationale,
+            )
+            case_dict = updated.model_dump()
+            _, chain_valid = store.finalize_soc_decision_with_audit(
+                case_dict=case_dict,
+                actor_role=f"HUMAN_ANALYST:{req.analyst_id}",
+                action="HITL_CONTAINMENT_APPROVED" if req.decision == "APPROVE" else "HITL_CONTAINMENT_REJECTED",
+                reason_code=req.rationale[:80],
+            )
+        except CaseDecisionConflictError as exc:
+            store.restore_soc_investigation_status(existing)
+            return JSONResponse(
+                status_code=409,
+                content={"error": "CASE_ALREADY_FINALIZED", "detail": str(exc)},
+            )
+        except Exception:
+            store.restore_soc_investigation_status(existing)
+            raise
         await ws_manager.broadcast({"event_type": "SOC_CASE_UPDATED", "case": case_dict})
         return JSONResponse(status_code=200, content={**case_dict, "audit_chain_valid": chain_valid})
 

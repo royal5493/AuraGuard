@@ -36,19 +36,34 @@ class VaultStore:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._closed = False
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
+    def ensure_open(self) -> None:
+        """Re-open SQLite connection seamlessly if lifespan restarts on an existing FastAPI app."""
+        with self._lock:
+            if self._closed:
+                self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+                self._conn.row_factory = sqlite3.Row
+                self._closed = False
+
     def _init_schema(self) -> None:
         schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
         with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute("PRAGMA busy_timeout=5000")
+            self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(schema_sql)
             self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            if not self._closed:
+                self._conn.close()
+                self._closed = True
 
     # ------------------------------------------------------------------
     # Device Sessions (Monotonic Seq Replay Guard)
@@ -330,3 +345,119 @@ class VaultStore:
                 (int(limit),),
             ).fetchall()
             return [json.loads(r["case_json"]) for r in rows]
+
+    def claim_soc_investigation_for_decision(self, case_id: str) -> tuple[str, dict[str, Any] | None]:
+        """
+        Atomically transition a case from AWAITING_HUMAN_APPROVAL -> INVESTIGATING via SQLite CAS
+        to eliminate TOCTOU races on concurrent HITL approval requests.
+        Returns ("NOT_FOUND" | "CONFLICT" | "CLAIMED", case_dict_or_none).
+        """
+        now = utc_now_iso()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT status, case_json FROM soc_investigations WHERE case_id = ?",
+                (case_id,),
+            ).fetchone()
+            if row is None:
+                return "NOT_FOUND", None
+            existing = json.loads(row["case_json"])
+            if row["status"] != "AWAITING_HUMAN_APPROVAL":
+                return "CONFLICT", existing
+            cur = self._conn.execute(
+                """
+                UPDATE soc_investigations
+                SET status = 'INVESTIGATING', updated_at = ?
+                WHERE case_id = ? AND status = 'AWAITING_HUMAN_APPROVAL'
+                """,
+                (now, case_id),
+            )
+            self._conn.commit()
+            if cur.rowcount != 1:
+                latest = self._conn.execute(
+                    "SELECT case_json FROM soc_investigations WHERE case_id = ?",
+                    (case_id,),
+                ).fetchone()
+                return "CONFLICT", (json.loads(latest["case_json"]) if latest else existing)
+            return "CLAIMED", existing
+
+    def finalize_soc_decision_with_audit(
+        self,
+        *,
+        case_dict: dict[str, Any],
+        actor_role: str,
+        action: str,
+        reason_code: str,
+    ) -> tuple[dict[str, Any], bool]:
+        """Atomically append the audit entry and persist finalized SOC case in one transaction."""
+        ts = utc_now_iso()
+        with self._lock:
+            last = self._conn.execute(
+                "SELECT entry_hash FROM audit_log ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            prev_hash = str(last["entry_hash"]) if last else ("0" * 64)
+            entry_hash = compute_audit_entry_hash(
+                prev_hash=prev_hash,
+                timestamp_utc=ts,
+                record_id=case_dict["case_id"],
+                actor_role=actor_role,
+                action=action,
+                reason_code=reason_code,
+                ttl_sec=0,
+            )
+            cur = self._conn.execute(
+                """
+                INSERT INTO audit_log (
+                    timestamp_utc, record_id, actor_role, action,
+                    reason_code, ttl_sec, prev_hash, entry_hash
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (ts, case_dict["case_id"], actor_role, action, reason_code, prev_hash, entry_hash),
+            )
+            audit_id = int(cur.lastrowid)
+            case_dict.setdefault("audit_entry_ids", []).append(audit_id)
+            raw = json.dumps(case_dict, separators=(",", ":"), sort_keys=True)
+            self._conn.execute(
+                """
+                UPDATE soc_investigations
+                SET status = ?, case_json = ?, updated_at = ?
+                WHERE case_id = ?
+                """,
+                (case_dict["status"], raw, case_dict["updated_at_utc"], case_dict["case_id"]),
+            )
+            audit_rows = self._conn.execute("SELECT * FROM audit_log ORDER BY id ASC").fetchall()
+            self._conn.commit()
+            entries = [
+                {
+                    "id": int(r["id"]),
+                    "timestamp_utc": r["timestamp_utc"],
+                    "record_id": r["record_id"],
+                    "actor_role": r["actor_role"],
+                    "action": r["action"],
+                    "reason_code": r["reason_code"],
+                    "ttl_sec": int(r["ttl_sec"]),
+                    "prev_hash": r["prev_hash"],
+                    "entry_hash": r["entry_hash"],
+                }
+                for r in audit_rows
+            ]
+            return {
+                "id": audit_id,
+                "timestamp_utc": ts,
+                "record_id": case_dict["case_id"],
+                "actor_role": actor_role,
+                "action": action,
+                "reason_code": reason_code,
+                "ttl_sec": 0,
+                "prev_hash": prev_hash,
+                "entry_hash": entry_hash,
+            }, verify_audit_chain(entries)
+
+    def restore_soc_investigation_status(self, case_dict: dict[str, Any]) -> None:
+        """Restore prior status/case_json if mid-decision processing raises before commit."""
+        raw = json.dumps(case_dict, separators=(",", ":"), sort_keys=True)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE soc_investigations SET status = ?, case_json = ?, updated_at = ? WHERE case_id = ?",
+                (case_dict["status"], raw, case_dict["updated_at_utc"], case_dict["case_id"]),
+            )
+            self._conn.commit()

@@ -9,24 +9,24 @@ AuraGuard Sentinel combines a **5-agent least-privilege SOC investigation system
 
 ## GENISYS '27 PS-06 Milestones & Deliverables
 
-- **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`458,049` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *synced with Google Slides prior to portal upload before **21 Dec 2026, 1:29 PM IST**)*
+- **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`420,007` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *synced with Google Slides prior to portal upload before **21 Dec 2026, 1:29 PM IST**)*
 - **Live Stage Playbook:** [`docs/GENISYS27_DEMO_SCRIPT.md`](docs/GENISYS27_DEMO_SCRIPT.md)
 - **Design Specification:** [`docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md`](docs/superpowers/specs/2026-12-16-genisys27-sentinel-design.md)
 - **Agentic SOC Engine (`sentinel_soc/`):**
-  - `SentinelOrchestrator` + 5 specialised least-privilege agents (`TriageAgent`, `LogCorrelationAgent`, `IdentityContextAgent`, `ThreatIntelAgent`, `ResponseGovernorAgent`) + optional Gemini 2.5 Flash reasoning enrichment with deterministic offline fallback.
-  - **Alert-Bench Empty-Query Guard (`arXiv:2612.08243v1`):** Empty EDR responses force a compensating **`RE-PLAN`** instead of false dismissal.
-  - **Mandatory HITL & RBAC Broker (`sentinel_soc/tools.py`):** Blocks unauthorized scope escalation (`CAPABILITY_DENIED`) and disruptive containment (`ISOLATE_HOST`, `DISABLE_IAM_USER`) without human approval, followed by post-action `verify_containment_state()`.
-  - **UI Workspace (`frontend/src/pages/SentinelSocDesk.tsx`):** Accessible via the **`Agentic SOC (GENISYS '27)`** tab (`/?live=1&tab=soc`), featuring scoped 5-agent roster, orchestrator plan DAG, reconstructed attack timeline, copyable `SHA-256` evidence ledger, `Ed25519` receipt JSON inspector/exporter, interactive `Recharts` benchmark comparison, and Zero-PII QR escalation.
+  - `SentinelOrchestrator` + 5 specialised least-privilege agents (`TriageAgent`, `LogCorrelationAgent`, `IdentityContextAgent`, `ThreatIntelAgent`, `ResponseGovernorAgent`) + optional **`gemini-4-hydrogen`** (`x-goog-api-key` header) reasoning enrichment with deterministic offline fallback.
+  - **Alert-Bench Empty-Query Guard (`arXiv:2612.08243v1`) & Negotiation/Injection Shield (`arXiv:2612.29325v1`):** Empty EDR responses force a compensating **`RE-PLAN`** instead of false dismissal, while `sanitize_untrusted_telemetry()` strips obfuscated Unicode/zero-width control characters and flags indirect prompt-injection attempts (`AML.T0051`) inside `<untrusted_alert>` boundaries.
+  - **Mandatory HITL & RBAC Broker (`sentinel_soc/tools.py`):** Blocks unauthorized scope escalation (`CAPABILITY_DENIED`), binds every broker action via domain-separated length-committed SHA-256 **`tool_merkle_root`**, enforces single-use action-bound **`Ed25519` (`EdDSA`) HITL JWS tokens** (`jti` replay protection + SQLite WAL atomic CAS `409 CASE_ALREADY_FINALIZED`), and runs post-action `verify_containment_state()`.
+  - **UI Workspace (`frontend/src/pages/SentinelSocDesk.tsx`):** Accessible via the **`Agentic SOC (GENISYS '27)`** tab (`/?live=1&tab=soc`), featuring scoped 5-agent roster, orchestrator plan DAG, reconstructed attack timeline, **`Test Prompt-Injection Shield`** interactive probe, copyable `SHA-256` & `tool_merkle_root` evidence ledger, `Ed25519` receipt JSON inspector/exporter, interactive `Recharts` benchmark comparison, and Zero-PII QR escalation.
 
 ---
 
-## Team Assignments (`royal5493/AuraGuard`)
+## Team Assignments & Handover (`royal5493/AuraGuard`)
 
 | Member | GitHub Handle | Email | Role & Scope |
 | :--- | :--- | :--- | :--- |
 | **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | **Person 1:** `edge_sim/` Telemetry & `sentinel_soc/telemetry_store.py` / `benchmark.py` (Issues `#15`, `#16`, `#19`, `#20`) |
-| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2:** `backend/` Security Core & `sentinel_soc/agents.py` / `tools.py` + `/api/v1/soc/*` (Issues `#15`, `#17`, `#19`, `#20`) |
-| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3 (Easy Role):** `frontend/` (`SentinelSocDesk.tsx`, `ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`) & 10-Slide GENISYS '27 `.pptx` (Issues `#15`, `#18`, `#19`, `#20`) |
+| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | **Person 2 (Original Spec — Handed Over 20 Dec):** Initial architecture spec for `sentinel_soc/` & HITL workflow (Issues `#15`, `#17`) |
+| **Chaitanya Thurangi** | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | **Person 3 + Person 2 Completion (20 Dec):** `frontend/` (`SentinelSocDesk.tsx`, `ClinicianMonitor`, `PatientVault`, `ThirdPartyVerifier`), 10-Slide GENISYS '27 `.pptx`, AND completed/hardened `sentinel_soc/agents.py`, `tools.py`, `backend/db/store.py` WAL/CAS & `backend/main.py` security hardening (Issues `#15`, `#17`, `#18`, `#19`, `#20`) |
 
 ---
 

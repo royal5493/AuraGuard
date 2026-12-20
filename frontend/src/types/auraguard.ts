@@ -286,8 +286,10 @@ export interface SocInvestigationCase {
   hypotheses: SocEvidenceItem[]
   proposals: SocResponseProposal[]
   rbac_denials: Array<{ agent: string; attempted_tool: string; reason: string }>
+  prompt_injection_flags?: string[]
   missing_evidence_resolved: string[]
   timeline_summary: string[]
+  tool_merkle_root?: string | null
   receipt: Record<string, unknown>
   audit_entry_ids: number[]
   sd_jwt_vc?: string | null

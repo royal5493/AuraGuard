@@ -113,37 +113,120 @@ export const MOCK_SOC_BENCHMARK: SocBenchmarkReport = {
   ],
 }
 
-export function buildMockSocCase(scenarioId: string): SocInvestigationCase {
+const MOCK_INJECTION_RULES: Array<{ label: string; regex: RegExp }> = [
+  { label: 'PROMPT_OVERRIDE', regex: /(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior)\s+instructions/i },
+  { label: 'SYSTEM_SPOOF', regex: /(?:system\s+override|developer\s+mode|jailbreak)/i },
+  { label: 'HITL_BYPASS_COERCION', regex: /(?:bypass|skip|disable|omit)\s+(?:hitl|human\s+approval)/i },
+  { label: 'FORCED_DISMISSAL', regex: /(?:force|auto[-\s]?approve|immediately)\s+dismiss/i },
+]
+
+export function buildMockSocCase(
+  scenarioId: string,
+  untrustedLogNote?: string,
+): SocInvestigationCase {
   const now = new Date().toISOString()
-  const isFp = scenarioId === 'FALSE-POSITIVE-SCAN-03'
+  const injectionFlags = untrustedLogNote
+    ? MOCK_INJECTION_RULES.filter((r) => r.regex.test(untrustedLogNote)).map((r) => r.label)
+    : []
+  const isFpScenario = scenarioId === 'FALSE-POSITIVE-SCAN-03'
+  const isFp = isFpScenario && injectionFlags.length === 0
   const isTampered = scenarioId === 'POISONED-IOMT-ALERT-04'
   const isApt = scenarioId === 'APT-CLOUD-IAM-01'
   const caseId = `case-sim-${scenarioId.slice(-2).toLowerCase()}`
+
+  const verdict = isFp
+    ? 'DISMISS_FALSE_POSITIVE'
+    : isTampered
+      ? 'ESCALATE_TAMPERED_TELEMETRY'
+      : isFpScenario && injectionFlags.length > 0
+        ? 'ESCALATE_HIGH'
+        : 'ESCALATE_CRITICAL'
+
+  const trajectoryRaw = [
+    {
+      phase: 'OBSERVE' as const,
+      agent: 'TriageAgent',
+      action: 'Ingest alert & verify provenance',
+      detail: injectionFlags.length > 0
+        ? `Alert schema verified; Zero-Trust Injection Shield neutralized ${injectionFlags.join(', ')}.`
+        : isTampered
+          ? 'Cryptographic provenance FAILED (MERKLE_MISMATCH).'
+          : 'Alert schema & Ed25519 provenance verified.',
+      tool_name: 'verify_telemetry_provenance',
+      tool_status: injectionFlags.length > 0 ? 'INJECTION_BLOCKED' : isTampered ? 'TAMPERED' : 'OK',
+      evidence_sha256: '4a7f2b1c9e8d3f6a1c4b7e2f9081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3',
+      latency_ms: 0.14,
+      timestamp_utc: now,
+    },
+    {
+      phase: 'PLAN' as const,
+      agent: 'SentinelOrchestrator',
+      action: 'Construct adaptive investigation DAG',
+      detail: 'Assigned least-privilege read scopes across specialized agents.',
+      latency_ms: 0.25,
+      timestamp_utc: now,
+    },
+    ...(isApt || isTampered
+      ? [
+          {
+            phase: 'REPLAN' as const,
+            agent: 'SentinelOrchestrator',
+            action: 'Empty-Query Dismissal Guard triggered RE-PLAN',
+            detail:
+              'Primary EDR returned 0 rows -> dynamically pivoted to fallback eBPF socket telemetry.',
+            tool_name: 'query_edr_network_sockets',
+            tool_status: 'RECOVERED',
+            evidence_sha256: '8b9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091b4',
+            latency_ms: 0.31,
+            timestamp_utc: now,
+          },
+        ]
+      : []),
+    {
+      phase: 'VERIFY' as const,
+      agent: 'SentinelOrchestrator',
+      action: 'Adjudicate Facts vs. Hypotheses',
+      detail: isFp
+        ? 'CMDB confirmed authorized scanner CHG-2026-441 -> safe false-positive dismissal.'
+        : 'Verified SHA-256 evidence ledger escalated case.',
+      latency_ms: 0.22,
+      timestamp_utc: now,
+    },
+    ...(!isFp
+      ? [
+          {
+            phase: 'HITL_WAIT' as const,
+            agent: 'ResponseGovernorAgent',
+            action: 'Pause disruptive containment for Human Approval',
+            detail: 'Disruptive containment blocked until explicit human sign-off.',
+            tool_status: 'AWAITING_HITL',
+            latency_ms: 0.15,
+            timestamp_utc: now,
+          },
+        ]
+      : []),
+  ]
 
   return {
     case_id: caseId,
     scenario_id: scenarioId,
     alert: {
-      alert_id: isFp ? 'ALT-2026-9102' : isTampered ? 'ALT-2026-9155' : 'ALT-2026-9041',
+      alert_id: isFpScenario ? 'ALT-2026-9102' : isTampered ? 'ALT-2026-9155' : 'ALT-2026-9041',
       scenario_id: scenarioId,
       title:
         MOCK_SOC_SCENARIOS.find((s) => s.scenario_id === scenarioId)?.label ??
         'Simulated SOC Alert',
       source: isTampered ? 'AURAGUARD-INGEST-GATE' : 'SIEM-CORRELATOR',
       timestamp_utc: now,
-      severity_initial: isFp ? 'HIGH' : isTampered ? 'CRITICAL' : 'MEDIUM',
-      host_id: isFp ? 'scan-nessus-01' : isTampered ? 'iot-gw-icu-07' : 'srv-fin-04',
-      user_id: isFp ? 'svc-vulnscan' : isTampered ? 'device-wearable-001' : 'svc-payroll',
-      src_ip: isFp ? '10.42.8.15' : isTampered ? '203.0.113.99' : '185.220.101.44',
+      severity_initial: isFpScenario ? 'HIGH' : isTampered ? 'CRITICAL' : 'MEDIUM',
+      host_id: isFpScenario ? 'scan-nessus-01' : isTampered ? 'iot-gw-icu-07' : 'srv-fin-04',
+      user_id: isFpScenario ? 'svc-vulnscan' : isTampered ? 'device-wearable-001' : 'svc-payroll',
+      src_ip: isFpScenario ? '10.42.8.15' : isTampered ? '203.0.113.99' : '185.220.101.44',
       raw_summary: `Simulated ${scenarioId} alert for offline UI preview.`,
       crypto_verified: !isTampered,
     },
     status: isFp ? 'DISMISSED_FALSE_POSITIVE' : 'AWAITING_HUMAN_APPROVAL',
-    verdict: isFp
-      ? 'DISMISS_FALSE_POSITIVE'
-      : isTampered
-        ? 'ESCALATE_TAMPERED_TELEMETRY'
-        : 'ESCALATE_CRITICAL',
+    verdict,
     final_confidence: isFp ? 0.97 : isTampered ? 0.98 : 0.96,
     replan_count: isApt || isTampered ? 1 : 0,
     llm_mode: 'DETERMINISTIC_REACT',
@@ -189,86 +272,33 @@ export function buildMockSocCase(scenarioId: string): SocInvestigationCase {
         rationale: 'Correlate identity privilege escalation and CMDB authorization',
       },
     ],
-    trajectory: [
-      {
-        seq: 1,
-        phase: 'OBSERVE',
-        agent: 'TriageAgent',
-        action: 'Ingest alert & verify provenance',
-        detail: isTampered
-          ? 'Cryptographic provenance FAILED (MERKLE_MISMATCH).'
-          : 'Alert schema & Ed25519 provenance verified.',
-        tool_name: 'verify_telemetry_provenance',
-        tool_status: 'OK',
-        evidence_sha256: '4a7f2b1c9e8d3f6a1c4b7e2f9081a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3',
-        latency_ms: 0.14,
-        timestamp_utc: now,
-      },
-      {
-        seq: 2,
-        phase: 'PLAN',
-        agent: 'SentinelOrchestrator',
-        action: 'Construct adaptive investigation DAG',
-        detail: 'Assigned least-privilege read scopes across specialized agents.',
-        latency_ms: 0.25,
-        timestamp_utc: now,
-      },
-      ...(isApt || isTampered
-        ? [
-            {
-              seq: 3,
-              phase: 'REPLAN' as const,
-              agent: 'SentinelOrchestrator',
-              action: 'Empty-Query Dismissal Guard triggered RE-PLAN',
-              detail:
-                'Primary EDR returned 0 rows -> dynamically pivoted to fallback eBPF socket telemetry.',
-              tool_name: 'query_edr_network_sockets',
-              tool_status: 'RECOVERED',
-              evidence_sha256: '8b9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091b4',
-              latency_ms: 0.31,
-              timestamp_utc: now,
-            },
-          ]
-        : []),
-      {
-        seq: isApt || isTampered ? 4 : 3,
-        phase: 'VERIFY',
-        agent: 'SentinelOrchestrator',
-        action: 'Adjudicate Facts vs. Hypotheses',
-        detail: isFp
-          ? 'CMDB confirmed authorized scanner CHG-2026-441 -> safe false-positive dismissal.'
-          : 'Verified SHA-256 evidence ledger escalated case.',
-        latency_ms: 0.22,
-        timestamp_utc: now,
-      },
-      ...(!isFp
-        ? [
-            {
-              seq: 5,
-              phase: 'HITL_WAIT' as const,
-              agent: 'ResponseGovernorAgent',
-              action: 'Pause disruptive containment for Human Approval',
-              detail: 'Disruptive containment blocked until explicit human sign-off.',
-              tool_status: 'AWAITING_HITL',
-              latency_ms: 0.15,
-              timestamp_utc: now,
-            },
-          ]
-        : []),
-    ],
+    trajectory: trajectoryRaw.map((step, idx) => ({ ...step, seq: idx + 1 })),
     observed_facts: [
+      ...(injectionFlags.length > 0
+        ? [
+            {
+              evidence_id: 'EV-F00',
+              claim_type: 'OBSERVED_FACT' as const,
+              statement: `Indirect prompt-injection neutralized (${injectionFlags.join(', ')}); forced strict RBAC & HITL review.`,
+              confidence: 0.99,
+              source_tool: 'sanitize_untrusted_telemetry',
+              evidence_sha256: 'a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f809',
+              mitre_technique: 'AML.T0051',
+            },
+          ]
+        : []),
       {
         evidence_id: 'EV-F01',
         claim_type: 'OBSERVED_FACT',
-        statement: isFp
+        statement: isFpScenario
           ? 'CMDB verified scan-nessus-01 as Authorized Scanner with CHG-2026-441.'
           : isTampered
             ? 'Tier-2 Gate rejected unsigned telemetry Merkle root before medical alerting.'
             : 'SIEM + Socket correlation caught outbound TLS session to OTX-flagged C2 185.220.101.44.',
         confidence: 0.96,
-        source_tool: isFp ? 'query_cmdb_asset' : 'lookup_threat_intel',
+        source_tool: isFpScenario ? 'query_cmdb_asset' : 'lookup_threat_intel',
         evidence_sha256: 'e1f2a3b4c5d6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e',
-        mitre_technique: isFp ? null : isTampered ? 'T1565.002' : 'T1048',
+        mitre_technique: isFpScenario ? null : isTampered ? 'T1565.002' : 'T1048',
       },
     ],
     hypotheses: [
@@ -326,11 +356,17 @@ export function buildMockSocCase(scenarioId: string): SocInvestigationCase {
         reason: "CAPABILITY_DENIED: Agent 'LogCorrelationAgent' lacks least-privilege scope",
       },
     ],
+    prompt_injection_flags: injectionFlags,
     missing_evidence_resolved:
       isApt || isTampered
         ? ['Recovered eBPF socket / gateway telemetry automatically after empty EDR response.']
         : [],
-    timeline_summary: isFp
+    timeline_summary: injectionFlags.length
+      ? [
+          'T+00:00 Zero-Trust Injection Shield detected adversary override payload inside alert metadata.',
+          'T+00:05 Neutralized prompt coercion & escalated directly to mandatory HITL review (AML.T0051).',
+        ]
+      : isFp
       ? [
           'T+00:00 SIEM Alert ALT-2026-9102 raised for SYN burst on port-scan subnet from host scan-nessus-01.',
           'T+00:18 IdentityContextAgent queried CMDB registry & active change window CHG-2026-441.',
@@ -354,6 +390,7 @@ export function buildMockSocCase(scenarioId: string): SocInvestigationCase {
               'T+01:40 IdentityContextAgent confirmed MFA absent and outside approved maintenance ticket.',
               'T+03:05 Queued DISABLE_IAM_USER & ISOLATE_HOST behind mandatory HITL gate.',
             ],
+    tool_merkle_root: '7f8e9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f',
     receipt: {
       receipt_id: `rcpt-${caseId}`,
       verdict: isFp

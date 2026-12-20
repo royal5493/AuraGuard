@@ -14,13 +14,13 @@
 
 ---
 
-## Team Role Ownership (Milestones Complete By 19 Dec · Finalize 20 Dec)
+## Team Role Ownership (Updated 20 Dec Handover Ahead of Round 1 Cutoff)
 
 | Member | GitHub | Email | Assigned Issues & Ownership |
 | :--- | :--- | :--- | :--- |
-| **Chaitanya Thurangi** *(Easy Role)* | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | `#18`, `#19`, `#20` — 10-Slide PPTX, `SentinelSocDesk.tsx` UI, Demo Script & Round 1 Upload |
+| **Chaitanya Thurangi** *(Lead Completion)* | `@CHAITANYA-THURANGI` | `chaitanyathurangi001@gmail.com` | `#17`, `#18`, `#19`, `#20` — 10-Slide PPTX (`420,007` bytes), `SentinelSocDesk.tsx` UI, Demo Script, Round 1 Upload, PLUS completed & hardened `#17` backend/SOC core (`gemini-4-hydrogen`, Prompt-Injection Shield, Ed25519 HITL JWS, SQLite WAL + CAS `409`, Merkle receipt binding) |
 | **Jaswanth** | `@royal5493` | `jaswanthroyal8121@gmail.com` | `#15`, `#16`, `#19`, `#20` — Multi-Source SOC Telemetry (`sentinel_soc/telemetry_store.py`), 4 Scenarios & `SIR-AlertBench` Evaluator |
-| **Tanvi Patibandla** | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | `#15`, `#17`, `#19`, `#20` — `SentinelOrchestrator`, 5 Specialised Agents (`sentinel_soc/agents.py`), RBAC `SocToolBroker`, HITL APIs & SHA-256 Audit Ledger |
+| **Tanvi Patibandla** *(Handed Over 20 Dec)* | `@TanviPatibandla` | `TanviPatibandla.19@gmail.com` | `#15`, `#17` *(Initial spec contributor; implementation & Dec 20 security hardening completed by Chaitanya)* |
 
 ---
 
@@ -53,3 +53,4 @@ npm run dev -- --host 0.0.0.0 --port 5173
 - Click **`FALSE-POSITIVE-SCAN-03`** → `DISMISS_FALSE_POSITIVE` (`0` host lockouts, `97%` confidence).
 - Click **`POISONED-IOMT-ALERT-04`** → AuraGuard Tier-2 `Ed25519` + Merkle gate blocks spoofed flood (`ESCALATE_TAMPERED_TELEMETRY`).
 - Click **`Issue Zero-PII Escalation QR`** → **`Open in Verifier Tab`** → **`VERIFIED PASS`** (internal IPs/usernames withheld via RFC 9901 `_sd`) → re-click immediately returns **`REJECTED · NONCE_USED_OR_EXPIRED`**.
+- **Bonus Jury Proof (`Prompt-Injection Shield`, `arXiv:2612.29325v1`):** Click **`Test Prompt-Injection Shield`** to inject an obfuscated adversarial log note against `FALSE-POSITIVE-SCAN-03`; confirm NFKC/zero-width normalization neutralizes the payload, flags `AML.T0051`, escalates cleanly to `ESCALATE_HIGH`, and binds all tool digests into **`tool_merkle_root`** inside the signed `Ed25519` receipt (while repeat `/approve` calls return **`409 CASE_ALREADY_FINALIZED`**).

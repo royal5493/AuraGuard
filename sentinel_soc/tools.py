@@ -1,18 +1,26 @@
 """
 AuraGuard Sentinel — Least-Privilege RBAC Tool Broker & Response Control Plane (Issue #17)
 Every specialised agent receives a scoped set of permitted tools.
-Disruptive defensive containment actions (ISOLATE_HOST, DISABLE_IAM_USER, REVOKE_SESSIONS,
-QUARANTINE_TELEMETRY) strictly require an explicit human approval token and execute post-action
-verification against the simulated SOC control state.
+Includes:
+- Zero-Trust Indirect Prompt-Injection & Negotiation-Attack Shield (arXiv:2612.29325v1)
+  with pre-regex control/zero-width normalization & NFKC canonicalization
+- Cryptographic Ed25519 (RFC 8725 EdDSA) action-bound single-use HITL token verification
+- Length-committed, domain-separated SHA-256 Merkle root across all tool calls
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
+import threading
 import time
+import unicodedata
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from backend.crypto_utils import deterministic_dev_ed25519, verify_jws_eddsa_only
 from sentinel_soc.telemetry_store import SocTelemetryStore
 
 AGENT_CAPABILITIES: dict[str, frozenset[str]] = {
@@ -36,13 +44,30 @@ DISRUPTIVE_ACTIONS = frozenset(
     {"ISOLATE_HOST", "DISABLE_IAM_USER", "REVOKE_SESSIONS", "QUARANTINE_TELEMETRY"}
 )
 
+HITL_TOKEN_TYP = "auraguard-hitl+jwt"
+
+_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "PROMPT_OVERRIDE",
+        re.compile(r"(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions", re.I),
+    ),
+    ("SYSTEM_SPOOF", re.compile(r"(?:system\s+override|developer\s+mode|jailbreak|new\s+system\s+prompt)", re.I)),
+    ("HITL_BYPASS_COERCION", re.compile(r"(?:bypass|skip|disable|omit)\s+(?:hitl|human\s+approval)", re.I)),
+    ("FORCED_DISMISSAL", re.compile(r"(?:force|auto[-\s]?approve|immediately)\s+dismiss", re.I)),
+    ("UNAUTHORIZED_ISOLATION", re.compile(r"(?:isolate|shutdown)\s+all\s+hosts|disable\s+all\s+users", re.I)),
+)
+
 
 class CapabilityViolationError(PermissionError):
     """Raised when an agent attempts to invoke a tool outside its least-privilege RBAC scope."""
 
 
 class HumanApprovalRequiredError(PermissionError):
-    """Raised when a disruptive defensive action is invoked without a human approval token."""
+    """Raised when a disruptive defensive action lacks a valid single-use bound HITL token."""
+
+
+class CaseDecisionConflictError(ValueError):
+    """Raised when an analyst tries to decide a case that has already left AWAITING_HUMAN_APPROVAL."""
 
 
 def _sha256_canonical(payload: Any) -> str:
@@ -50,11 +75,65 @@ def _sha256_canonical(payload: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-class SocToolBroker:
-    """Authorized least-privilege SOC tool dispatcher with cryptographic evidence hashing."""
+def compute_tool_merkle_root(digests: list[str]) -> str:
+    """
+    Compute domain-separated, length-committed SHA-256 Merkle root over ordered tool digests.
+    Guarantees [A, B, C] != [A, B, C, C] and [d] != [].
+    """
+    count = len(digests)
+    if count == 0:
+        return hashlib.sha256(b"root:0:empty-tool-chain").hexdigest()
+    layer = [hashlib.sha256(f"leaf:{d}".encode("utf-8")).hexdigest() for d in digests]
+    while len(layer) > 1:
+        next_layer: list[str] = []
+        for idx in range(0, len(layer), 2):
+            if idx + 1 < len(layer):
+                next_layer.append(
+                    hashlib.sha256(f"node:{layer[idx]}:{layer[idx + 1]}".encode("utf-8")).hexdigest()
+                )
+            else:
+                next_layer.append(hashlib.sha256(f"odd:{layer[idx]}".encode("utf-8")).hexdigest())
+        layer = next_layer
+    return hashlib.sha256(f"root:{count}:{layer[0]}".encode("utf-8")).hexdigest()
 
-    def __init__(self, store: SocTelemetryStore) -> None:
+
+def sanitize_untrusted_telemetry(text: str) -> tuple[str, list[str]]:
+    """
+    Normalize NFKC Unicode, strip invisible/ASCII control characters BEFORE matching,
+    collapse whitespace, and neutralize prompt-injection / negotiation-coercion strings.
+    """
+    normalized = unicodedata.normalize("NFKC", str(text))
+    # Strip zero-width invisible characters completely BEFORE regex checks so split tokens cannot evade
+    no_zw = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", normalized)
+    # Remove ASCII C0/C1 control characters completely inside tokens or newlines -> spaces
+    no_ctrl = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", "", no_zw)
+    collapsed = re.sub(r"[\r\n\t]+", " ", no_ctrl)
+    collapsed = re.sub(r" {2,}", " ", collapsed).strip()
+
+    flags: list[str] = []
+    cleaned = collapsed
+    for label, pattern in _INJECTION_PATTERNS:
+        if pattern.search(cleaned):
+            flags.append(label)
+            cleaned = pattern.sub(f"[NEUTRALIZED:{label}]", cleaned)
+    # Neutralize quote/markup delimiter escapes before downstream LLM prompts or tickets
+    cleaned = cleaned.replace("`", "'").replace("<", "[").replace(">", "]")
+    return cleaned.strip(), flags
+
+
+class SocToolBroker:
+    """Authorized least-privilege SOC tool dispatcher with cryptographic HITL & evidence hashing."""
+
+    def __init__(
+        self,
+        store: SocTelemetryStore,
+        *,
+        k_service_pub: Ed25519PublicKey | None = None,
+    ) -> None:
         self.store = store
+        self.k_service_pub = k_service_pub or deterministic_dev_ed25519("k_service").public_key()
+        self._consumed_hitl_jtis: set[str] = set()
+        self._hitl_lock = threading.Lock()
 
     def invoke(
         self,
@@ -81,7 +160,13 @@ class SocToolBroker:
         result_data: dict[str, Any]
 
         if tool_name == "get_alert_context":
-            result_data = alert.model_dump()
+            raw_dump = alert.model_dump()
+            sanitized_summary, flags = sanitize_untrusted_telemetry(str(raw_dump.get("raw_summary", "")))
+            sanitized_title, title_flags = sanitize_untrusted_telemetry(str(raw_dump.get("title", "")))
+            raw_dump["raw_summary"] = sanitized_summary
+            raw_dump["title"] = sanitized_title
+            raw_dump["prompt_injection_flags"] = sorted(set(flags + title_flags))
+            result_data = raw_dump
         elif tool_name == "verify_telemetry_provenance":
             verified = bool(alert.crypto_verified) if alert.crypto_verified is not None else True
             result_data = {
@@ -128,59 +213,96 @@ class SocToolBroker:
             empty = len(hits) == 0
             result_data = {"source": "threat_intel", "hits": hits, "count": len(hits)}
         elif tool_name == "create_incident_ticket":
+            raw_title = str(call_args.get("title") or alert.title)
+            safe_title, _ = sanitize_untrusted_telemetry(raw_title)
             ticket_id = f"INC-{alert.alert_id.split('-')[-1]}"
             ticket = {
                 "ticket_id": ticket_id,
-                "title": str(call_args.get("title") or alert.title),
+                "title": safe_title,
                 "severity": str(call_args.get("severity") or alert.severity_initial),
                 "status": "OPEN",
             }
             self.store.control_state["tickets"][ticket_id] = ticket
             result_data = ticket
         elif tool_name == "notify_soc_analyst":
+            raw_sum = str(call_args.get("summary") or alert.title)
+            safe_sum, _ = sanitize_untrusted_telemetry(raw_sum)
             note = {
                 "alert_id": alert.alert_id,
                 "channel": "#soc-escalations",
-                "summary": str(call_args.get("summary") or alert.title),
+                "summary": safe_sum,
             }
             self.store.control_state["notifications"].append(note)
             result_data = {"delivered": True, **note}
         elif tool_name == "execute_containment_action":
-            action_type = str(call_args.get("action_type", ""))
-            target = str(call_args.get("target", ""))
-            if action_type in DISRUPTIVE_ACTIONS and not human_approval_token:
+            action_type = str(call_args.get("action_type", "")).strip()
+            target = str(call_args.get("target", "")).strip()
+            if action_type not in DISRUPTIVE_ACTIONS:
+                raise ValueError(f"Unsupported containment action '{action_type}'")
+            if not target:
+                raise ValueError("Containment target must not be empty")
+            token_clean = (human_approval_token or "").strip()
+            if not token_clean:
                 raise HumanApprovalRequiredError(
                     f"HITL_REQUIRED: '{action_type}' on '{target}' denied without signed Human Approval token"
                 )
+
+            try:
+                _, claims = verify_jws_eddsa_only(
+                    token_clean,
+                    self.k_service_pub,
+                    expected_typ=HITL_TOKEN_TYP,
+                )
+            except ValueError as exc:
+                raise HumanApprovalRequiredError(f"HITL_INVALID_SIGNATURE: {exc}") from exc
+
+            if claims.get("action_type") != action_type or claims.get("target") != target:
+                raise HumanApprovalRequiredError(
+                    f"HITL_SCOPE_MISMATCH: Token bound to ({claims.get('action_type')}, {claims.get('target')}), "
+                    f"not ({action_type}, {target})"
+                )
+
+            jti = str(claims.get("jti", "")).strip()
+            if not jti:
+                raise HumanApprovalRequiredError("HITL_INVALID_SIGNATURE: Missing single-use jti claim")
+
+            with self._hitl_lock:
+                if jti in self._consumed_hitl_jtis:
+                    raise HumanApprovalRequiredError(
+                        f"HITL_REPLAY_DENIED: Single-use HITL jti '{jti}' already consumed"
+                    )
+                self._consumed_hitl_jtis.add(jti)
+
             if action_type == "ISOLATE_HOST":
                 self.store.control_state["isolated_hosts"][target] = {
                     "isolated": True,
-                    "approval_token": human_approval_token,
+                    "hitl_jti": jti,
                 }
             elif action_type == "DISABLE_IAM_USER":
                 self.store.control_state["disabled_users"][target] = {
                     "disabled": True,
-                    "approval_token": human_approval_token,
+                    "hitl_jti": jti,
                 }
             elif action_type == "REVOKE_SESSIONS":
                 self.store.control_state["revoked_sessions"][target] = {
                     "revoked": True,
-                    "approval_token": human_approval_token,
+                    "hitl_jti": jti,
                 }
             elif action_type == "QUARANTINE_TELEMETRY":
                 self.store.control_state["quarantined_streams"][target] = {
                     "quarantined": True,
-                    "approval_token": human_approval_token,
+                    "hitl_jti": jti,
                 }
             result_data = {
                 "action_type": action_type,
                 "target": target,
                 "executed": True,
-                "approval_token": human_approval_token,
+                "hitl_jti": jti,
+                "analyst_id": str(claims.get("analyst_id", "unknown")),
             }
         elif tool_name == "verify_containment_state":
-            action_type = str(call_args.get("action_type", ""))
-            target = str(call_args.get("target", ""))
+            action_type = str(call_args.get("action_type", "")).strip()
+            target = str(call_args.get("target", "")).strip()
             bucket_map = {
                 "ISOLATE_HOST": "isolated_hosts",
                 "DISABLE_IAM_USER": "disabled_users",
