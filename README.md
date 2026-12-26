@@ -7,6 +7,29 @@ AuraGuard Sentinel combines a **5-agent least-privilege SOC investigation system
 
 ---
 
+## AICUXORA 2027 PS-6 (Defense PS-02): Trustworthy, Causal & Uncertainty-Aware Explainable AI (`trust_xai/`)
+
+![AuraGuard PS-6 Causal XAI Architecture](docs/architecture_ps6.png)
+
+Additive PS-6 framework integrated cleanly atop AuraGuard's verified MIT-BIH arrhythmia classifier alongside standard clinical and causal benchmarks (`causal_synthetic`, `breast_cancer` WDBC, and `auraguard_ecg` MIT-BIH):
+
+- **10-Slide Technical Deck & Live Script:** [`docs/AuraGuard_PS6_Trustworthy_XAI_Deck.pdf`](docs/AuraGuard_PS6_Trustworthy_XAI_Deck.pdf) (`10` slides) · [`docs/PS6_DEMO_SCRIPT_3MIN.md`](docs/PS6_DEMO_SCRIPT_3MIN.md)
+- **Hybrid Attribution & Adaptive Weighting (`trust_xai/explainers.py`, `trust_xai/adaptive_hybrid.py`):** Exact Coalitional SHAP (`2^M` subsets for `M<=9`, antithetic constrained Kernel SHAP for `M>9`) combined with Huber-IRLS Robust LIME (`n=200`) using dynamically adapted weights `(alpha_shap, beta_lime, gamma_causal)` driven by local surrogate `R^2`, noise stability gap, split-conformal uncertainty, and spurious proxy load.
+- **Causal Feature Analysis (`trust_xai/causal_analyzer.py`):** Regularized precision-matrix partial correlations + Pearl backdoor interventional `do(X_j)` attribution isolating true causal drivers from confounded proxies (`X3_confounder_proxy`, `hospital_site_proxy`, `sensor_clock_drift`), paired with explicit *Correlation ≠ Causation* scope limits.
+- **Uncertainty, Noise Stability & Adversarial Robustness (`trust_xai/stability_adversarial.py`, `trust_xai/benchmark.py`):** Non-parametric bootstrap 90% attribution CIs + split-conformal prediction reliability (`HIGH`/`MEDIUM`/`LOW`), empirical Gaussian noise consistency (`Cosine`, `Spearman rho`, `Top-3 Jaccard`, scale-invariant Lipschitz `L_e`), and gradient-free PGD `L_inf` explanation-fooling probes.
+- **Measured 3-Dataset Validation (`python -c "from trust_xai import run_ps6_benchmark; ..."`):**
+
+| Method | Noise Cosine (`↑`) | Spearman `ρ` (`↑`) | Lipschitz `L_e` (`↓`) | Causal P@3 (`↑`) | Spurious Top-3 (`↓`) | Adv Shift (`↓`) | Unc Coverage |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Standalone LIME | `0.8797` | `0.6116` | `3.5561` | `0.7778` | `44.44%` | `38.57%` | `—` |
+| Standalone SHAP | `0.9696` | `0.9070` | `1.6899` | `0.7037` | `83.33%` | `16.74%` | `—` |
+| Fixed 50/50 Blend | `0.9466` | `0.7878` | `2.5892` | `0.7222` | `72.22%` | `27.65%` | `—` |
+| **Adaptive CausalSHAP-LIME (Proposed)** | **`0.9820`** | **`0.9226`** | **`1.2394`** | **`1.0000`** | **`0.00%`** | **`11.64%`** | **`96.67%`** |
+
+- **FastAPI & React Workbench (`backend/xai_router.py`, `frontend/src/pages/TrustXaiDesk.tsx`):** Mounted at `/api/v1/xai/{datasets,explain,benchmark}` and accessible in the UI via the **`Trustworthy XAI (PS-6)`** tab (`/?tab=xai`).
+
+---
+
 ## GENISYS '27 PS-06 Milestones & Deliverables
 
 - **Submission Deck (10-Slide Light Executive `.pptx`):** [`docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx`](docs/AuraGuard_Sentinel_GENISYS27_Round1.pptx) (`420,007` bytes, full PS-06 & 100-point rubric coverage + `300 DPI` benchmark visual — *synced with Google Slides prior to portal upload before **21 Dec 2026, 1:29 PM IST**)*
@@ -101,7 +124,7 @@ pip install -r backend/requirements.txt -r edge_sim/requirements.txt
 python scripts/init_keys.py
 
 # 3. Run integrated test suite & offline QA check
-python -m pytest -v tests/test_edge_pipeline.py tests/test_security_backend.py
+python -m pytest -v tests/test_edge_pipeline.py tests/test_security_backend.py tests/test_sentinel_soc.py tests/test_xai_engine.py tests/test_xai_api.py
 python scripts/run_e2e_demo.py --offline-check
 
 # 4. Run full live stack (in separate terminals)

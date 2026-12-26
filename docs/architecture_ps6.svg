@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 700" width="1280" height="700">
+<defs>
+  <pattern id="dotgrid" width="24" height="24" patternUnits="userSpaceOnUse">
+    <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.55"/>
+  </pattern>
+  <marker id="arrow-main" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+    <path d="M0,1 L7,4 L0,7 Z" fill="#475569"/>
+  </marker>
+</defs>
+<rect x="0" y="0" width="1280" height="700" fill="#F8FAFC"/>
+<rect x="0" y="0" width="1280" height="700" fill="url(#dotgrid)"/>
+<rect x="24" y="16" width="1232" height="58" rx="10" fill="#0F172A"/>
+<text x="44" y="41" font-family="Segoe UI, Arial, sans-serif" font-size="18.5" font-weight="700" fill="#FFFFFF">AuraGuard PS-6 System Architecture — Trustworthy, Causal &amp; Uncertainty-Aware XAI</text>
+<text x="44" y="61" font-family="Cascadia Mono, Consolas, monospace" font-size="11" fill="#94A3B8">Defense PS-02 | Coalitional SHAP + Huber-Robust LIME + Precision-Matrix &amp; Pearl do(X) + Bootstrap/Conformal + PGD Audit</text>
+<rect x="970" y="28" width="268" height="34" rx="7" fill="#042F2E" stroke="#14B8A6" stroke-width="1.2"/>
+<text x="1104" y="49" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#5EEAD4">trust_xai/ + /api/v1/xai/*</text>
+<g>
+  <rect x="24" y="90" width="248" height="30" rx="7" fill="#0369A1"/>
+  <text x="148.0" y="109" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">1. DATA, MODELS &amp; INPUTS</text>
+</g>
+<g>
+  <rect x="306" y="90" width="326" height="30" rx="7" fill="#0F766E"/>
+  <text x="469.0" y="109" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">2. BASE SURROGATES &amp; CAUSAL DAG</text>
+</g>
+<g>
+  <rect x="666" y="90" width="294" height="30" rx="7" fill="#047857"/>
+  <text x="813.0" y="109" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">3. ADAPTIVE FUSION &amp; UNCERTAINTY</text>
+</g>
+<g>
+  <rect x="994" y="90" width="262" height="30" rx="7" fill="#B45309"/>
+  <text x="1125.0" y="109" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">4. ROBUSTNESS, API &amp; UX</text>
+</g>
+<g>
+  <rect x="24" y="134" width="248" height="152" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="24" y="134" width="248" height="6" rx="3" fill="#0284C7"/>
+  <text x="38" y="160" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">3 Benchmark &amp; Clinical Suites</text>
+  <text x="38" y="176" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0284C7">trust_xai/datasets.py</text>
+  <line x1="36" y1="183" x2="260" y2="183" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="38" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• causal_synthetic (600 SCM rows)</text>
+  <text x="38" y="214" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• breast_cancer (WDBC + site bias)</text>
+  <text x="38" y="234" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• auraguard_ecg (MIT-BIH 100/119)</text>
+  <text x="38" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Explicit causal &amp; proxy labels</text>
+  <text x="38" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Unconfounded audit/cal split</text>
+</g>
+<g>
+  <rect x="24" y="302" width="248" height="136" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="24" y="302" width="248" height="6" rx="3" fill="#0284C7"/>
+  <text x="38" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Target Classifiers</text>
+  <text x="38" y="344" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0284C7">backend/inference.py + RF</text>
+  <line x1="36" y1="351" x2="260" y2="351" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="38" y="362" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Pinned ECG RF (model_v1.joblib)</text>
+  <text x="38" y="382" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Drift-confounded RF ensemble</text>
+  <text x="38" y="402" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• SCM &amp; WDBC RF models</text>
+  <text x="38" y="422" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Stratified background X_bg</text>
+</g>
+<g>
+  <rect x="24" y="454" width="248" height="190" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="24" y="454" width="248" height="6" rx="3" fill="#0284C7"/>
+  <text x="38" y="480" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Query &amp; Stress Controls</text>
+  <text x="38" y="496" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0284C7">XaiExplainBody / UI Sliders</text>
+  <line x1="36" y1="503" x2="260" y2="503" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="38" y="514" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Instance x or custom feature dict</text>
+  <text x="38" y="534" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Noise perturbation sigma (0.02-0.20)</text>
+  <text x="38" y="554" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• PGD L_inf ball eps (0.05-0.35)</text>
+  <text x="38" y="574" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Mode: auto | shap_heavy | lime_heavy</text>
+  <text x="38" y="594" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Layer-1 Ed25519 + Merkle gate</text>
+</g>
+<g>
+  <rect x="306" y="134" width="326" height="152" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="306" y="134" width="326" height="6" rx="3" fill="#0D9488"/>
+  <text x="320" y="160" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Exact Coalitional SHAP</text>
+  <text x="320" y="176" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0D9488">compute_exact_shap()</text>
+  <line x1="318" y1="183" x2="620" y2="183" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="320" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Exhaustive 2^M coalitions when M &lt;= 9</text>
+  <text x="320" y="214" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Antithetic Kernel SHAP WLS for M &gt; 9</text>
+  <text x="320" y="234" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Guarantees sum(phi) + v0 = f(x)</text>
+  <text x="320" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Emits coalition_grid for fast bootstrap</text>
+  <text x="320" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Captures global interaction credit</text>
+</g>
+<g>
+  <rect x="306" y="302" width="326" height="148" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="306" y="302" width="326" height="6" rx="3" fill="#0D9488"/>
+  <text x="320" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Huber-Robust IRLS LIME</text>
+  <text x="320" y="344" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0D9488">compute_robust_lime()</text>
+  <line x1="318" y1="351" x2="620" y2="351" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="320" y="362" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Gaussian N(0, 0.7) x stds (n=200) + RBF</text>
+  <text x="320" y="382" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• 6-iter Huber IRLS (k=1.345 * MAD)</text>
+  <text x="320" y="402" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Weighted Ridge (lambda=2.5) + R^2_local</text>
+  <text x="320" y="422" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Dampens RF boundary step-glitches</text>
+  <text x="320" y="442" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Baseline-aligned L1 directional slope</text>
+</g>
+<g>
+  <rect x="306" y="466" width="326" height="178" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="306" y="466" width="326" height="6" rx="3" fill="#0D9488"/>
+  <text x="320" y="492" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Causal Feature Analyzer</text>
+  <text x="320" y="508" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#0D9488">analyze_causal_structure()</text>
+  <line x1="318" y1="515" x2="620" y2="515" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="320" y="526" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Precision Matrix Theta=Sigma^-1 pcorr</text>
+  <text x="320" y="544" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Causal DAG ancestor traversal to Y</text>
+  <text x="320" y="562" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Pearl do(X_j=x_j) interventional tau_j</text>
+  <text x="320" y="580" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Non-ancestors zeroed (tau_s = 0.0)</text>
+  <text x="320" y="598" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Isolates causal_driver vs spurious_proxy</text>
+  <text x="320" y="616" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Emits DAG assumptions &amp; limitations</text>
+</g>
+<g>
+  <rect x="666" y="134" width="294" height="250" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="666" y="134" width="294" height="6" rx="3" fill="#059669"/>
+  <text x="680" y="160" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Dynamic Adaptive Blending</text>
+  <text x="680" y="176" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#059669">_compute_adaptive_weights()</text>
+  <line x1="678" y1="183" x2="948" y2="183" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="680" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Inputs: R^2_local, stability_gap,</text>
+  <text x="680" y="212" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  epistemic_unc, spurious_pressure</text>
+  <text x="680" y="230" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Normalizes (alpha, beta, gamma):</text>
+  <text x="680" y="248" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  alpha*phi_SHAP + beta*scale(RLIME)</text>
+  <text x="680" y="266" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  + gamma*tau_causal</text>
+  <text x="680" y="284" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Spurious proxy attenuation gate:</text>
+  <text x="680" y="302" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  gate = max(0.05, 1 - 2.6*gamma)</text>
+  <text x="680" y="320" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Suppresses proxy leakage to ~0%</text>
+  <text x="680" y="338" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Preserves causal parent ranking</text>
+</g>
+<g>
+  <rect x="666" y="400" width="294" height="244" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="666" y="400" width="294" height="6" rx="3" fill="#059669"/>
+  <text x="680" y="426" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Uncertainty Quantification</text>
+  <text x="680" y="442" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#059669">Bootstrap 90% CI + Split-Conformal</text>
+  <line x1="678" y1="449" x2="948" y2="449" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="680" y="460" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Non-parametric Bootstrap (B=24):</text>
+  <text x="680" y="478" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  resamples K_bg + Robust LIME pool</text>
+  <text x="680" y="496" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Feature [ci_low, ci_high] &amp; std_err</text>
+  <text x="680" y="514" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Split-Conformal calibration (alpha=0.10):</text>
+  <text x="680" y="532" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  quantile q_hat &amp; prediction set |C(x)|</text>
+  <text x="680" y="550" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Shannon entropy + conformal ambiguity</text>
+  <text x="680" y="568" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Reliability Tiers:</text>
+  <text x="680" y="586" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  HIGH (&lt;0.30) | MEDIUM | LOW (&gt;=0.55)</text>
+</g>
+<g>
+  <rect x="994" y="134" width="262" height="158" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="994" y="134" width="262" height="6" rx="3" fill="#D97706"/>
+  <text x="1008" y="160" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Noise Stability Audit</text>
+  <text x="1008" y="176" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#D97706">measure_noise_stability()</text>
+  <line x1="1006" y1="183" x2="1244" y2="183" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="1008" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• 10x N(0, sigma*std) draws around x</text>
+  <text x="1008" y="214" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Cosine &amp; Spearman rank rho</text>
+  <text x="1008" y="234" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Top-3 Jaccard feature overlap</text>
+  <text x="1008" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Scale-invariant Lipschitz L_e</text>
+  <text x="1008" y="274" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Benchmarks Hybrid vs SHAP/LIME</text>
+</g>
+<g>
+  <rect x="994" y="308" width="262" height="162" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="994" y="308" width="262" height="6" rx="3" fill="#E11D48"/>
+  <text x="1008" y="334" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">PGD Adversarial Defense</text>
+  <text x="1008" y="350" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#E11D48">evaluate_adversarial_robustness()</text>
+  <line x1="1006" y1="357" x2="1244" y2="357" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="1008" y="368" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Finite-diff + PGD inside L_inf(eps)</text>
+  <text x="1008" y="388" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Preserves class prediction f(x&#x27;)</text>
+  <text x="1008" y="408" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Measures % drift across explainers</text>
+  <text x="1008" y="428" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Flags FOOLING_DETECTED if LIME</text>
+  <text x="1008" y="448" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">  shifts &gt;18% or OOM &gt; 3.2 SD</text>
+</g>
+<g>
+  <rect x="994" y="486" width="262" height="158" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <rect x="994" y="486" width="262" height="6" rx="3" fill="#7C3AED"/>
+  <text x="1008" y="512" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">FastAPI &amp; React Workbench</text>
+  <text x="1008" y="528" font-family="Cascadia Mono, Consolas, monospace" font-size="10.2" font-weight="600" fill="#7C3AED">xai_router.py -&gt; TrustXaiDesk.tsx</text>
+  <line x1="1006" y1="535" x2="1244" y2="535" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="1008" y="546" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• GET /api/v1/xai/datasets</text>
+  <text x="1008" y="566" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• POST /api/v1/xai/explain</text>
+  <text x="1008" y="586" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• GET|POST /api/v1/xai/benchmark</text>
+  <text x="1008" y="606" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Recharts grouped bars + 90% CI</text>
+  <text x="1008" y="626" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#334155">• Interactive DAG + live sliders</text>
+</g>
+<path d="M 272.0 210.0 C 288.0 210.0, 288.0 210.0, 304.0 210.0" fill="none" stroke="#0369A1" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 272.0 370.0 C 288.0 370.0, 288.0 370.0, 304.0 370.0" fill="none" stroke="#0369A1" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 272.0 540.0 C 288.0 540.0, 288.0 540.0, 304.0 540.0" fill="none" stroke="#0369A1" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 272.0 240.0 C 288.0 240.0, 288.0 515.0, 304.0 515.0" fill="none" stroke="#0284C7" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#arrow-main)"/>
+<path d="M 632.0 210.0 C 649.0 210.0, 649.0 220.0, 666.0 220.0" fill="none" stroke="#0F766E" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 632.0 376.0 C 649.0 376.0, 649.0 275.0, 666.0 275.0" fill="none" stroke="#0F766E" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 632.0 545.0 C 649.0 545.0, 649.0 325.0, 666.0 325.0" fill="none" stroke="#0F766E" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 632.0 245.0 C 649.0 245.0, 649.0 465.0, 666.0 465.0" fill="none" stroke="#0D9488" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#arrow-main)"/>
+<path d="M 632.0 575.0 C 649.0 575.0, 649.0 545.0, 666.0 545.0" fill="none" stroke="#0D9488" stroke-width="2.0" stroke-dasharray="5 4" marker-end="url(#arrow-main)"/>
+<path d="M 960.0 215.0 C 977.0 215.0, 977.0 215.0, 994.0 215.0" fill="none" stroke="#047857" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 960.0 295.0 C 977.0 295.0, 977.0 385.0, 994.0 385.0" fill="none" stroke="#047857" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<path d="M 960.0 525.0 C 977.0 525.0, 977.0 560.0, 994.0 560.0" fill="none" stroke="#047857" stroke-width="2.0" marker-end="url(#arrow-main)"/>
+<rect x="24" y="658" width="1232" height="28" rx="6" fill="#E2E8F0"/>
+<text x="640" y="676" text-anchor="middle" font-family="Cascadia Mono, Consolas, monospace" font-size="11" font-weight="600" fill="#1E293B">Invariant: Correlation != Causation | Shapley Efficiency Exact | 96.7% Conformal+Bootstrap Coverage | Zero Spurious Proxy Leakage in Top-3</text>
+</svg>

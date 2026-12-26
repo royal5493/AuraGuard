@@ -65,6 +65,7 @@ from sentinel_soc.benchmark import run_sir_alert_benchmark
 from sentinel_soc.models import InvestigationCase
 from sentinel_soc.telemetry_store import AUTHORIZED_SOURCES, SocTelemetryStore
 from sentinel_soc.tools import CaseDecisionConflictError
+from backend.xai_router import xai_router
 
 FRESHNESS_WINDOW_SEC = 30.0
 BREAK_GLASS_TTL_SEC = 900
@@ -1083,6 +1084,8 @@ def create_app(
     def get_soc_benchmark() -> dict[str, Any]:
         k_service_priv, _ = keys["k_service"]
         return run_sir_alert_benchmark(k_service_priv=k_service_priv, sbom_sha256=sbom_sha256)
+
+    app.include_router(xai_router)
 
     return app
 

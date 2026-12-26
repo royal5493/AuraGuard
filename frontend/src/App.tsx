@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, Bot, Lock, QrCode, Radio, ShieldCheck } from 'lucide-react'
+import { Activity, Bot, BrainCircuit, Lock, QrCode, Radio, ShieldCheck } from 'lucide-react'
 import { INITIAL_AUDIT_LOG, createInitialSeedRecords } from './data/mockFixtures'
 import { ClinicianMonitor } from './pages/ClinicianMonitor'
 import { PatientVault } from './pages/PatientVault'
 import { SentinelSocDesk } from './pages/SentinelSocDesk'
 import { ThirdPartyVerifier } from './pages/ThirdPartyVerifier'
+import { TrustXaiDesk } from './pages/TrustXaiDesk'
 import type {
   AttackMode,
   AuditLogEntry,
@@ -19,7 +20,7 @@ import type {
 import { buildSimulatedAttack, generateEcgEpoch } from './utils/ecgSimulator'
 import { createMockChallenge } from './utils/sdJwtClient'
 
-type ActiveTab = 'clinician' | 'soc' | 'vault' | 'verifier'
+type ActiveTab = 'clinician' | 'soc' | 'xai' | 'vault' | 'verifier'
 
 function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequested: boolean } {
   const params = new URLSearchParams(window.location.search)
@@ -31,14 +32,17 @@ function getInitialRouteState(): { tab: ActiveTab; vpParam: string; liveRequeste
       ? 'verifier'
       : tabParam === 'soc'
         ? 'soc'
-        : tabParam === 'vault'
-          ? 'vault'
-          : 'clinician'
+        : tabParam === 'xai'
+          ? 'xai'
+          : tabParam === 'vault'
+            ? 'vault'
+            : 'clinician'
   return { tab, vpParam, liveRequested: params.get('live') === '1' || Boolean(vpParam) }
 }
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   soc: "Agentic SOC (GENISYS '27) — AuraGuard Sentinel",
+  xai: 'Trustworthy Causal XAI (PS-6) — AuraGuard',
   clinician: 'Clinician Monitor — AuraGuard Sentinel',
   vault: 'Patient Vault — AuraGuard Sentinel',
   verifier: 'Zero-PII Verifier — AuraGuard Sentinel',
@@ -470,6 +474,20 @@ export function App() {
             <button
               type="button"
               role="tab"
+              aria-selected={activeTab === 'xai'}
+              onClick={() => setActiveTab('xai')}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'xai'
+                  ? 'bg-teal-600 text-white shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <BrainCircuit className="h-3.5 w-3.5" aria-hidden="true" />
+              Trustworthy XAI (PS-6)
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={activeTab === 'clinician'}
               onClick={() => setActiveTab('clinician')}
               className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
@@ -583,6 +601,8 @@ export function App() {
             onSyncAuditLog={() => void syncAuditSnapshot()}
           />
         )}
+
+        {activeTab === 'xai' && <TrustXaiDesk />}
 
         {activeTab === 'vault' && (
           <PatientVault
